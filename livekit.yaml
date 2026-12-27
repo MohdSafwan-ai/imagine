@@ -1,0 +1,11 @@
+# LiveKit Community Edition (Self-Hosted) configuration for WatchTogether
+port: 7880
+rtc:
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+keys:
+  # Local development keypair — replace with strong random credentials before deploying publicly
+  devkey: secret
+logging:
+  level: info
