@@ -8,8 +8,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { Headphones, X } from "lucide-react";
+import { AlertTriangle, Headphones, Tv, X } from "lucide-react";
 import { createDemoRoom, DEMO_MOVIES } from "@/lib/demo-data";
 import {
   computeInitials,
@@ -37,7 +38,15 @@ import type {
   Participant,
   RoomReaction,
 } from "@/types";
-import { buildCinemaEmbedUrl, detectCinemaProvider, supportsRemoteCinemaSync } from "@/lib/vidsrc";
+import {
+  buildCinemaEmbedUrl,
+  detectCinemaProvider,
+  supportsRemoteCinemaSync,
+} from "@/lib/vidsrc";
+import { toggleDocumentFullscreen, usePwaStatus } from "@/lib/pwa";
+import { showToast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
+import { GlassSheetModal } from "@/components/ui/GlassSheetModal";
 import { RoomHeader } from "@/components/room/RoomHeader";
 import {
   VideoPlayer,
@@ -48,25 +57,53 @@ import { VoiceChat } from "@/components/room/VoiceChat";
 import { HostControls } from "@/components/room/HostControls";
 import { RoomChat } from "@/components/room/RoomChat";
 import { RoomActionDock } from "@/components/room/RoomActionDock";
-import { MediaSourceModal } from "@/components/room/MediaSourceModal";
-import { AccountLoginModal } from "@/components/auth/AccountLoginModal";
-import { AppFullscreenPrompt } from "@/components/pwa/AppFullscreenPrompt";
 import {
   MorePanel,
   ParticipantsPanel,
   SettingsPanel,
 } from "@/components/room/RoomSecondaryViews";
-import { toggleDocumentFullscreen, usePwaStatus } from "@/lib/pwa";
-import { cn } from "@/lib/utils";
 
-interface WatchRoomShellProps {
+const MediaSourceModal = dynamic(
+  () =>
+    import("@/components/room/MediaSourceModal").then(
+      (mod) => mod.MediaSourceModal
+    ),
+  { ssr: false }
+);
+
+const AccountLoginModal = dynamic(
+  () =>
+    import("@/components/auth/AccountLoginModal").then(
+      (mod) => mod.AccountLoginModal
+    ),
+  { ssr: false }
+);
+
+const AppFullscreenPrompt = dynamic(
+  () =>
+    import("@/components/pwa/AppFullscreenPrompt").then(
+      (mod) => mod.AppFullscreenPrompt
+    ),
+  { ssr: false }
+);
+
+export interface WatchRoomShellProps {
   roomId: string;
   initialName?: string;
   initialMovieId?: string;
   initialHost?: boolean;
+  initialMovie?: DemoMovie;
+  initialIsPlaying?: boolean;
+  initialPlaybackTime?: number;
+  initialStateUpdatedAtMs?: number;
 }
 
 type DrawerSection = "controls" | "participants" | "settings";
+
+interface SeatSelection {
+  identityId: string;
+  index: number;
+}
 
 function canonicalId(id: string): string {
   return id.startsWith("acct_") ? id.split(":")[0] : id;
@@ -77,6 +114,10 @@ export function WatchRoomShell({
   initialName,
   initialMovieId,
   initialHost = true,
+  initialMovie,
+  initialIsPlaying = false,
+  initialPlaybackTime = 0,
+  initialStateUpdatedAtMs,
 }: WatchRoomShellProps) {
   const router = useRouter();
   const initialRoom = useMemo(
@@ -88,12 +129,15 @@ export function WatchRoomShell({
     [roomId, initialName, initialMovieId]
   );
 
-  const initialMovie = useMemo(
-    () =>
+  const resolvedInitialMovie = useMemo(() => {
+    if (initialMovie?.id && initialMovie.sourceType !== "local") {
+      return initialMovie;
+    }
+    return (
       DEMO_MOVIES.find((m) => m.id === initialRoom.currentMovieId) ??
-      DEMO_MOVIES[0],
-    [initialRoom.currentMovieId]
-  );
+      DEMO_MOVIES[0]
+    );
+  }, [initialMovie, initialRoom.currentMovieId]);
 
   const identity = useSyncExternalStore(
     subscribeTabIdentity,
@@ -104,13 +148,28 @@ export function WatchRoomShell({
   const [sessionChecked, setSessionChecked] = useState(false);
   const [dismissedAuthPrompt, setDismissedAuthPrompt] = useState(false);
 
-  const [currentMovie, setCurrentMovie] = useState<DemoMovie>(initialMovie);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [duration, setDuration] = useState<number>(initialMovie.durationSeconds);
-  const [seekCommand, setSeekCommand] = useState<SeekCommand | null>(null);
-  const [volume] = useState<number>(85);
+  const [currentMovie, setCurrentMovie] = useState<DemoMovie>(resolvedInitialMovie);
+  const [isPlaying, setIsPlaying] = useState<boolean>(Boolean(initialIsPlaying));
+  const [duration, setDuration] = useState<number>(
+    resolvedInitialMovie.durationSeconds
+  );
+  const [seekCommand, setSeekCommand] = useState<SeekCommand | null>(() => {
+    const baseTime =
+      typeof initialPlaybackTime === "number" &&
+      Number.isFinite(initialPlaybackTime)
+        ? Math.max(0, initialPlaybackTime)
+        : 0;
+    const elapsed =
+      initialIsPlaying && typeof initialStateUpdatedAtMs === "number"
+        ? Math.max(0, (Date.now() - initialStateUpdatedAtMs) / 1000)
+        : 0;
+    const target = baseTime + elapsed;
+    return target > 0 ? { time: target, seq: 1 } : null;
+  });
+
+  const [volume, setVolume] = useState<number>(85);
   const [isPlayerMuted, setIsPlayerMuted] = useState<boolean>(false);
-  const [seatIndex, setSeatIndex] = useState<number | undefined>(undefined);
+  const [seatSelection, setSeatSelection] = useState<SeatSelection | null>(null);
   const [listenerHint, setListenerHint] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -120,25 +179,41 @@ export function WatchRoomShell({
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<DrawerSection>("controls");
   const [leaveModalOpen, setLeaveModalOpen] = useState<boolean>(false);
+  const [confirmEndRoom, setConfirmEndRoom] = useState<boolean>(false);
+  const [roomEndedModalOpen, setRoomEndedModalOpen] = useState<boolean>(false);
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
-  const [accountModalMode, setAccountModalMode] = useState<"switch" | "edit">("switch");
+  const [accountModalMode, setAccountModalMode] = useState<"switch" | "edit">(
+    "switch"
+  );
   const [appPromptOpen, setAppPromptOpen] = useState<boolean>(false);
-  const [quality, setQuality] = useState<string>("1080p");
-  const [lowLatencyAudio, setLowLatencyAudio] = useState<boolean>(true);
+  const [noiseSuppression, setNoiseSuppression] = useState<boolean>(true);
   const [vidsrcReady, setVidsrcReady] = useState<boolean>(false);
+
+  const [isChatFocused, setIsChatFocused] = useState<boolean>(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
 
   const pwa = usePwaStatus();
 
+  const seatIndex =
+    seatSelection && seatSelection.identityId === identity.id
+      ? seatSelection.index
+      : undefined;
+
   const activeBlobUrlRef = useRef<string | null>(null);
   const playerControlRef = useRef<VideoPlayerHandle | null>(null);
-  const playbackTimeRef = useRef<number>(0);
-  const isPlayingRef = useRef<boolean>(false);
+  const playbackTimeRef = useRef<number>(seekCommand?.time ?? 0);
+  const isPlayingRef = useRef<boolean>(Boolean(initialIsPlaying));
   const isHostModeRef = useRef<boolean>(initialHost);
   const identityRef = useRef(identity);
-  const durationRef = useRef<number>(initialMovie.durationSeconds);
-  const currentMovieRef = useRef<DemoMovie>(initialMovie);
+  const durationRef = useRef<number>(resolvedInitialMovie.durationSeconds);
+  const currentMovieRef = useRef<DemoMovie>(resolvedInitialMovie);
   const lastLocalControlAtRef = useRef<number>(0);
   const listenerHintTimerRef = useRef<number | null>(null);
+  const baselineViewportRef = useRef<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
 
   const handlePlayerTimeUpdate = useCallback((timeSeconds: number) => {
     playbackTimeRef.current = timeSeconds;
@@ -159,6 +234,42 @@ export function WatchRoomShell({
   useEffect(() => {
     currentMovieRef.current = currentMovie;
   }, [currentMovie]);
+
+  // Track <768px mobile viewport + visualViewport keyboard presence for adaptive Voice Lounge
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const mq = window.matchMedia("(max-width: 767px)");
+    const updateMedia = () => {
+      setIsMobileViewport(mq.matches);
+    };
+    updateMedia();
+    mq.addEventListener("change", updateMedia);
+
+    const vv = window.visualViewport;
+    if (vv) {
+      baselineViewportRef.current = { width: vv.width, height: vv.height };
+    }
+
+    const handleViewportResize = () => {
+      if (!vv) return;
+      const base = baselineViewportRef.current;
+      // Reset height baseline when device rotates or width changes
+      if (Math.abs(vv.width - base.width) > 40 || vv.height > base.height) {
+        baselineViewportRef.current = { width: vv.width, height: vv.height };
+        setIsKeyboardOpen(false);
+        return;
+      }
+      const shrunkBy = base.height - vv.height;
+      setIsKeyboardOpen(shrunkBy > 140);
+    };
+
+    vv?.addEventListener("resize", handleViewportResize);
+    return () => {
+      mq.removeEventListener("change", updateMedia);
+      vv?.removeEventListener("resize", handleViewportResize);
+    };
+  }, []);
 
   // Hydrate authenticated email account session & latest DP from server cookie
   useEffect(() => {
@@ -189,7 +300,7 @@ export function WatchRoomShell({
     roomCode: initialRoom.code,
     participantId: liveKitParticipantId,
     participantName: identity.name,
-    noiseSuppression: lowLatencyAudio,
+    noiseSuppression,
   });
 
   const {
@@ -231,10 +342,7 @@ export function WatchRoomShell({
   }, [voice.status, voice.canPlaybackAudio, unlockAudio]);
 
   const handleRemotePlayback = useCallback((payload: PlaybackSyncPayload) => {
-    if (
-      payload.movieId &&
-      payload.movieId !== currentMovieRef.current.id
-    ) {
+    if (payload.movieId && payload.movieId !== currentMovieRef.current.id) {
       const catalogMatch = DEMO_MOVIES.find((m) => m.id === payload.movieId);
       if (catalogMatch) {
         currentMovieRef.current = catalogMatch;
@@ -256,7 +364,10 @@ export function WatchRoomShell({
       const curMovie = currentMovieRef.current;
       const curProvider =
         curMovie.vidsrcMeta?.provider ?? detectCinemaProvider(curMovie.streamUrl);
-      if (curMovie.sourceType === "vidsrc" && !supportsRemoteCinemaSync(curProvider)) {
+      if (
+        curMovie.sourceType === "vidsrc" &&
+        !supportsRemoteCinemaSync(curProvider)
+      ) {
         return;
       }
       setIsPlaying(payload.isPlaying);
@@ -334,10 +445,16 @@ export function WatchRoomShell({
     const incomingProvider =
       incoming.vidsrcMeta?.provider ?? detectCinemaProvider(incoming.streamUrl);
     setIsPlaying(state.isPlaying);
-    if (incoming.sourceType === "vidsrc" && !supportsRemoteCinemaSync(incomingProvider)) {
+    if (
+      incoming.sourceType === "vidsrc" &&
+      !supportsRemoteCinemaSync(incomingProvider)
+    ) {
       return;
     }
-    if (state.fromHydration || Math.abs(playbackTimeRef.current - syncedTime) > 4.0) {
+    if (
+      state.fromHydration ||
+      Math.abs(playbackTimeRef.current - syncedTime) > 4.0
+    ) {
       playbackTimeRef.current = syncedTime;
       setSeekCommand((prev) => ({
         time: syncedTime,
@@ -377,6 +494,17 @@ export function WatchRoomShell({
     setMessages([]);
   }, []);
 
+  const handleRemoteRoomEnded = useCallback(() => {
+    setIsPlaying(false);
+    playerControlRef.current?.stopAllMedia();
+    void leaveVoice();
+    setDrawerOpen(false);
+    setMoviePickerOpen(false);
+    setLeaveModalOpen(false);
+    setConfirmEndRoom(false);
+    setRoomEndedModalOpen(true);
+  }, [leaveVoice]);
+
   const isSeated = typeof seatIndex === "number" || voice.isSeated;
 
   const {
@@ -392,6 +520,7 @@ export function WatchRoomShell({
     broadcastChat,
     broadcastReaction,
     broadcastClearChat,
+    broadcastRoomEnded,
   } = useRoomSync({
     roomCode: initialRoom.code,
     identity,
@@ -408,6 +537,7 @@ export function WatchRoomShell({
     onRemoteMessagesHydrated: handleRemoteMessagesHydrated,
     onRemoteReaction: pushFloatingReaction,
     onRemoteClearChat: handleRemoteClearChat,
+    onRemoteRoomEnded: handleRemoteRoomEnded,
   });
 
   useEffect(() => {
@@ -472,14 +602,22 @@ export function WatchRoomShell({
   // Single authoritative host heartbeat keeps remote participants locked in sync while playing
   useEffect(() => {
     const curProvider =
-      currentMovie.vidsrcMeta?.provider ?? detectCinemaProvider(currentMovie.streamUrl);
+      currentMovie.vidsrcMeta?.provider ??
+      detectCinemaProvider(currentMovie.streamUrl);
     const isSyncedVidSrc =
       currentMovie.sourceType === "vidsrc" && curProvider === "vidsrc";
     const isSyncedCinema =
-      currentMovie.sourceType === "vidsrc" && supportsRemoteCinemaSync(curProvider);
+      currentMovie.sourceType === "vidsrc" &&
+      supportsRemoteCinemaSync(curProvider);
     const canHeartbeatCinema =
-      currentMovie.sourceType !== "vidsrc" || (isSyncedCinema && (!isSyncedVidSrc || vidsrcReady));
-    if (!isController || !isHeartbeatLeader || !isPlaying || !canHeartbeatCinema) {
+      currentMovie.sourceType !== "vidsrc" ||
+      (isSyncedCinema && (!isSyncedVidSrc || vidsrcReady));
+    if (
+      !isController ||
+      !isHeartbeatLeader ||
+      !isPlaying ||
+      !canHeartbeatCinema
+    ) {
       return;
     }
     const interval = window.setInterval(() => {
@@ -514,16 +652,15 @@ export function WatchRoomShell({
   }, []);
 
   useEffect(() => {
+    if (!moviePickerOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMoviePickerOpen(false);
-        setDrawerOpen(false);
-        setLeaveModalOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [moviePickerOpen]);
 
   const handlePlaybackChange = useCallback(
     (nextPlaying: boolean) => {
@@ -548,7 +685,10 @@ export function WatchRoomShell({
         durationRef.current > 0
           ? durationRef.current
           : currentMovieRef.current.durationSeconds;
-      const clamped = Math.max(0, Math.min(maxDuration || timeSeconds, timeSeconds));
+      const clamped = Math.max(
+        0,
+        Math.min(maxDuration || timeSeconds, timeSeconds)
+      );
       playbackTimeRef.current = clamped;
       setSeekCommand((prev) => ({ time: clamped, seq: (prev?.seq ?? 0) + 1 }));
       broadcastPlayback({
@@ -602,6 +742,7 @@ export function WatchRoomShell({
       setIsPlaying(false);
       setMoviePickerOpen(false);
       broadcastMovie(nextMovie);
+      showToast(`Loaded "${nextMovie.title}"`, "success");
     },
     [broadcastMovie]
   );
@@ -717,8 +858,10 @@ export function WatchRoomShell({
   );
 
   const handleClearChat = useCallback(() => {
+    if (!isHostModeRef.current) return;
     setMessages([]);
     broadcastClearChat();
+    showToast("Room chat cleared", "info");
   }, [broadcastClearChat]);
 
   const clearListenerHint = useCallback(() => {
@@ -730,25 +873,44 @@ export function WatchRoomShell({
   }, []);
 
   const handleJoinSeat = useCallback(
-    (targetSeatIndex: number) => {
+    async (targetSeatIndex: number) => {
+      const activeId = identityRef.current.id;
       if (!voice.canPlaybackAudio) {
         void unlockAudio();
       }
       clearListenerHint();
-      setSeatIndex(targetSeatIndex);
-      void claimVoiceSeat(targetSeatIndex);
+      setSeatSelection({ identityId: activeId, index: targetSeatIndex });
+      const ok = await claimVoiceSeat(targetSeatIndex);
+      if (!ok) {
+        setSeatSelection((prev) =>
+          prev?.identityId === activeId && prev.index === targetSeatIndex
+            ? null
+            : prev
+        );
+        showToast(
+          "Could not join voice seat — check connection or microphone permissions.",
+          "warning"
+        );
+      }
     },
     [voice.canPlaybackAudio, unlockAudio, clearListenerHint, claimVoiceSeat]
   );
 
   const handleStepDown = useCallback(() => {
-    setSeatIndex(undefined);
+    setSeatSelection(null);
     void stepDownToListener();
+    showToast("Moved to listen-only mode", "info");
   }, [stepDownToListener]);
 
-  const handleMicAction = useCallback(() => {
+  const handleMicAction = useCallback(async () => {
     if (typeof seatIndex === "number") {
-      void toggleMute();
+      const ok = await toggleMute();
+      if (!ok) {
+        showToast(
+          "Allow microphone access in your browser settings to speak.",
+          "warning"
+        );
+      }
       return;
     }
     if (listenerHintTimerRef.current !== null) {
@@ -761,9 +923,18 @@ export function WatchRoomShell({
     }, 3200);
   }, [seatIndex, toggleMute]);
 
+  const handleReconnectVoice = useCallback(() => {
+    if (typeof seatIndex === "number") {
+      void claimVoiceSeat(seatIndex);
+    } else {
+      void joinAsListener();
+    }
+  }, [seatIndex, claimVoiceSeat, joinAsListener]);
+
   const handleToggleHostMode = useCallback(() => {
     if (!isHostModeRef.current) {
       claimController();
+      showToast("You now control video playback", "success");
     }
   }, [claimController]);
 
@@ -782,11 +953,27 @@ export function WatchRoomShell({
   }, []);
 
   const handleRequestLeave = useCallback(() => {
+    setConfirmEndRoom(false);
     setLeaveModalOpen(true);
   }, []);
 
   const handleTogglePlayerMute = useCallback(() => {
     setIsPlayerMuted((prev) => !prev);
+  }, []);
+
+  const handleVolumeChange = useCallback((nextVolume: number) => {
+    setVolume(Math.max(0, Math.min(100, nextVolume)));
+  }, []);
+
+  const handleRetryMedia = useCallback(() => {
+    const resumeAt = playbackTimeRef.current;
+    if (resumeAt > 0) {
+      setSeekCommand((prev) => ({
+        time: resumeAt,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
+    showToast("Reloading video stream...", "info", 2000);
   }, []);
 
   const handleOpenSourcePicker = useCallback(() => {
@@ -817,6 +1004,7 @@ export function WatchRoomShell({
 
   const handleConfirmLeave = () => {
     setLeaveModalOpen(false);
+    setConfirmEndRoom(false);
     setIsPlaying(false);
     playerControlRef.current?.stopAllMedia();
     void leaveVoice();
@@ -824,11 +1012,18 @@ export function WatchRoomShell({
   };
 
   const handleEndRoom = async () => {
+    if (!confirmEndRoom) {
+      setConfirmEndRoom(true);
+      return;
+    }
     setLeaveModalOpen(false);
+    setConfirmEndRoom(false);
     setIsPlaying(false);
     playerControlRef.current?.stopAllMedia();
     void leaveVoice();
+    broadcastRoomEnded();
     await endRoomOnServer(initialRoom.code);
+    showToast("Room closed for everyone", "info");
     router.push("/");
   };
 
@@ -839,6 +1034,9 @@ export function WatchRoomShell({
 
   const showRoomAuthGate =
     sessionChecked && !isSignedIn && !dismissedAuthPrompt;
+
+  const compactVoiceForTyping =
+    isMobileViewport && (isChatFocused || isKeyboardOpen);
 
   return (
     <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-[#07090F] text-white">
@@ -863,7 +1061,9 @@ export function WatchRoomShell({
         syncMode={syncMode}
         isStandalone={pwa.isStandalone}
         isDocFullscreen={pwa.isDocFullscreen}
-        canDocFullscreen={pwa.platform !== "ios-safari" && pwa.platform !== "ios-other"}
+        canDocFullscreen={
+          pwa.platform !== "ios-safari" && pwa.platform !== "ios-other"
+        }
         onToggleHostMode={handleToggleHostMode}
         onClearChat={handleClearChat}
         onOpenMenuDrawer={handleOpenMenuDrawer}
@@ -873,11 +1073,11 @@ export function WatchRoomShell({
         onToggleDocFullscreen={handleToggleDocFullscreen}
       />
 
-      <div className="relative flex flex-1 min-h-0 flex-col px-safe">
-        <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col px-2.5 pb-2 pt-1 sm:px-4 md:px-5 lg:px-6 sm:pb-3 sm:pt-2">
-        <div className="flex flex-1 min-h-0 flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-4 xl:gap-6">
-          {/* Pinned theater block: Video + Voice seats stay fixed in view and never get cut off when scrolling messages */}
-          <div className="min-w-0 shrink-0 space-y-2.5 lg:col-span-8 lg:flex lg:min-h-0 lg:flex-col lg:justify-start lg:overflow-y-auto no-scrollbar">
+      {/* Single Semantic <main> supporting single-column mobile & 2-column iPad Split Theater (768px+) */}
+      <main className="min-h-0 flex-1 overflow-hidden px-safe">
+        <div className="mx-auto flex h-full w-full max-w-[1440px] min-h-0 flex-col gap-2 px-2 pb-1.5 pt-1 sm:px-4 sm:pb-2.5 sm:pt-2 md:flex-row md:gap-4 md:px-5 lg:gap-5 lg:px-6">
+          {/* Left column: Video Player + Voice Lounge */}
+          <div className="flex min-w-0 shrink-0 flex-col gap-2 md:min-h-0 md:flex-[1.35] md:shrink md:gap-3 md:overflow-y-auto no-scrollbar lg:flex-[1.6]">
             <VideoPlayer
               movie={currentMovie}
               isPlaying={isPlaying}
@@ -897,6 +1097,8 @@ export function WatchRoomShell({
               onVidSrcReadyChange={setVidsrcReady}
               onSwitchCinemaProvider={handleSwitchCinemaProvider}
               onToggleMute={handleTogglePlayerMute}
+              onVolumeChange={handleVolumeChange}
+              onRetryMedia={handleRetryMedia}
               onOpenSourcePicker={handleOpenSourcePicker}
               onOpenAdminPanel={handleOpenAdminPanel}
             />
@@ -907,33 +1109,29 @@ export function WatchRoomShell({
               voiceError={voice.errorMessage}
               canPlaybackAudio={voice.canPlaybackAudio}
               isSeated={typeof seatIndex === "number"}
+              isMuted={voice.isMuted}
               listenerHint={listenerHint}
+              compactWhenTyping={compactVoiceForTyping}
               onJoinSeat={handleJoinSeat}
               onStepDown={handleStepDown}
-              onReconnectVoice={() => {
-                if (typeof seatIndex === "number") {
-                  void claimVoiceSeat(seatIndex);
-                } else {
-                  void joinAsListener();
-                }
-              }}
+              onToggleMute={handleMicAction}
+              onReconnectVoice={handleReconnectVoice}
               onUnlockAudio={handleUnlockAudio}
               onDismissError={clearError}
             />
           </div>
 
-          {/* Independently scrollable chat column */}
-          <div className="flex min-w-0 flex-1 min-h-0 flex-col lg:col-span-4 lg:h-full">
+          {/* Right column: Live Chat (mobile scrollable below voice; md+ glass split panel) */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col md:rounded-[24px] md:border md:border-white/[0.14] md:bg-[linear-gradient(155deg,rgba(255,255,255,0.085)_0%,rgba(22,28,44,0.68)_44%,rgba(10,14,24,0.82)_100%)] md:p-3.5 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.04),0_18px_46px_rgba(0,0,0,0.55)] md:backdrop-blur-[10px] md:backdrop-saturate-[145%] lg:max-w-[440px]">
             <RoomChat
               messages={messages}
               reactions={reactions}
               roomName={initialRoom.name}
-              className="flex-1 min-h-0"
+              className="min-h-0 flex-1"
             />
           </div>
         </div>
-        </main>
-      </div>
+      </main>
 
       {/* Bottom Action Dock (Speaker, Mic, Chat+Stickers, Video Queue, 4-square Menu) */}
       <RoomActionDock
@@ -953,6 +1151,7 @@ export function WatchRoomShell({
         onLockedMoviePicker={handleOpenAdminPanel}
         onOpenRoomDrawer={handleOpenMenuDrawer}
         onOpenAccountSwitch={handleOpenAccountModal}
+        onChatFocusChange={setIsChatFocused}
       />
 
       <AccountLoginModal
@@ -968,154 +1167,152 @@ export function WatchRoomShell({
         onAuthSuccess={() => setDismissedAuthPrompt(true)}
       />
 
-      {/* 4-Square Room Drawer (Host Controls, Participants, Name & Settings) */}
-      {drawerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Room controls and settings"
-          className="animate-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false);
-          }}
-        >
-          <div className="liquid-glass-elevated animate-sheet-in w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-t-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom,0px))] sm:rounded-[28px] sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-white">Room Menu</h2>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close room menu"
-                className="liquid-glass-pill liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#A1A1AA] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="liquid-glass-well mt-3 grid grid-cols-3 gap-1.5 rounded-2xl p-1">
-              {[
-                { id: "controls" as const, label: "Controls" },
-                {
-                  id: "participants" as const,
-                  label: `People (${mergedParticipants.length})`,
-                },
-                { id: "settings" as const, label: "Settings" },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setDrawerTab(item.id)}
-                  className={cn(
-                    "liquid-press min-h-[38px] rounded-xl px-2 text-xs font-semibold",
-                    drawerTab === item.id
-                      ? "liquid-btn-primary text-[#07090F]"
-                      : "text-[#A1A1AA] hover:text-white"
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 space-y-4">
-              {drawerTab === "controls" && (
-                <>
-                  <HostControls
-                    isPlaying={isPlaying}
-                    isController={isController}
-                    controllerName={controllerInfo?.name}
-                    currentMovieTitle={currentMovie.title}
-                    participants={mergedParticipants}
-                    onTogglePlay={() => handlePlaybackChange(!isPlaying)}
-                    onSeekBackward={() => handleSeek(playbackTimeRef.current - 10)}
-                    onSeekForward={() => handleSeek(playbackTimeRef.current + 10)}
-                    onOpenMoviePicker={() => {
-                      setDrawerOpen(false);
-                      setMoviePickerOpen(true);
-                    }}
-                    onTakeControl={claimController}
-                    onHandOffControl={(p) => {
-                      handOffController({
-                        controllerId: p.id,
-                        controllerName: p.name,
-                      });
-                    }}
-                  />
-
-                  {isSeated && (
-                    <button
-                      type="button"
-                      title="Step down from your voice seat and stay in listen-only mode"
-                      onClick={() => {
-                        handleStepDown();
-                        setDrawerOpen(false);
-                      }}
-                      className="liquid-press flex w-full min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-950/60 text-sm font-semibold text-amber-100 hover:bg-amber-900/70"
-                    >
-                      <Headphones className="h-4 w-4" aria-hidden="true" />
-                      Step Down to Listen Only
-                    </button>
-                  )}
-
-                  <MorePanel
-                    roomName={initialRoom.name}
-                    roomCode={initialRoom.code}
-                    currentMovieTitle={currentMovie.title}
-                    isController={isController}
-                    onOpenMoviePicker={() => {
-                      setDrawerOpen(false);
-                      setMoviePickerOpen(true);
-                    }}
-                    onClearChat={() => {
-                      handleClearChat();
-                      setDrawerOpen(false);
-                    }}
-                    onRequestLeave={() => {
-                      setDrawerOpen(false);
-                      setLeaveModalOpen(true);
-                    }}
-                  />
-                </>
-              )}
-
-              {drawerTab === "participants" && (
-                <ParticipantsPanel
-                  participants={mergedParticipants}
-                  roomCode={initialRoom.code}
-                />
-              )}
-
-              {drawerTab === "settings" && (
-                <SettingsPanel
-                  identityId={identity.id}
-                  displayName={identity.name}
-                  avatarUrl={identity.avatarUrl}
-                  initials={identity.initials}
-                  avatarColor={identity.avatarColor}
-                  bio={identity.bio}
-                  favoritePlace={identity.favoritePlace}
-                  onChangeDisplayName={handleChangeDisplayName}
-                  onOpenAccountModal={(mode) => {
-                    setDrawerOpen(false);
-                    setAccountModalMode(mode);
-                    setAccountModalOpen(true);
-                  }}
-                  isHostMode={isController}
-                  onToggleHostMode={handleToggleHostMode}
-                  quality={quality}
-                  onChangeQuality={setQuality}
-                  lowLatencyAudio={lowLatencyAudio}
-                  onToggleLowLatencyAudio={() => setLowLatencyAudio((prev) => !prev)}
-                  syncMode={syncMode}
-                  voiceStatus={voice.status}
-                  isStandalone={pwa.isStandalone}
-                  onOpenAppMode={handleOpenAppMode}
-                />
-              )}
-            </div>
-          </div>
+      {/* 4-Square Room Menu Drawer inside GlassSheetModal */}
+      <GlassSheetModal
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        labelledBy="room-menu-title"
+        maxWidthClassName="max-w-lg"
+        showDragHandle
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="room-menu-title" className="text-base font-semibold text-white">
+            Room Menu
+          </h2>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close room menu"
+            className="liquid-glass-pill liquid-press flex h-10 w-10 items-center justify-center rounded-full text-[#A1A1AA] hover:text-white"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-      )}
+
+        <div className="liquid-glass-well mt-3 grid grid-cols-3 gap-1.5 rounded-2xl p-1">
+          {[
+            { id: "controls" as const, label: "Controls" },
+            {
+              id: "participants" as const,
+              label: `People (${mergedParticipants.length})`,
+            },
+            { id: "settings" as const, label: "Settings" },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setDrawerTab(item.id)}
+              className={cn(
+                "liquid-press min-h-[38px] rounded-xl px-2 text-xs font-semibold",
+                drawerTab === item.id
+                  ? "liquid-btn-primary text-[#07090F]"
+                  : "text-[#A1A1AA] hover:text-white"
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 space-y-4">
+          {drawerTab === "controls" && (
+            <>
+              <HostControls
+                isPlaying={isPlaying}
+                isController={isController}
+                controllerName={controllerInfo?.name}
+                currentMovieTitle={currentMovie.title}
+                participants={mergedParticipants}
+                onTogglePlay={() => handlePlaybackChange(!isPlaying)}
+                onSeekBackward={() => handleSeek(playbackTimeRef.current - 10)}
+                onSeekForward={() => handleSeek(playbackTimeRef.current + 10)}
+                onOpenMoviePicker={() => {
+                  setDrawerOpen(false);
+                  setMoviePickerOpen(true);
+                }}
+                onTakeControl={handleToggleHostMode}
+                onHandOffControl={(p) => {
+                  handOffController({
+                    controllerId: p.id,
+                    controllerName: p.name,
+                  });
+                  showToast(`Passed video control to ${p.name}`, "success");
+                }}
+              />
+
+              {isSeated && (
+                <button
+                  type="button"
+                  title="Step down from your voice seat and stay in listen-only mode"
+                  onClick={() => {
+                    handleStepDown();
+                    setDrawerOpen(false);
+                  }}
+                  className="liquid-press flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-950/60 text-sm font-semibold text-amber-100 hover:bg-amber-900/70"
+                >
+                  <Headphones className="h-4 w-4" aria-hidden="true" />
+                  <span>Step Down to Listen Only</span>
+                </button>
+              )}
+
+              <MorePanel
+                roomName={initialRoom.name}
+                roomCode={initialRoom.code}
+                currentMovieTitle={currentMovie.title}
+                isController={isController}
+                onClearChat={() => {
+                  handleClearChat();
+                  setDrawerOpen(false);
+                }}
+              />
+            </>
+          )}
+
+          {drawerTab === "participants" && (
+            <ParticipantsPanel
+              participants={mergedParticipants}
+              roomCode={initialRoom.code}
+            />
+          )}
+
+          {drawerTab === "settings" && (
+            <SettingsPanel
+              identityId={identity.id}
+              displayName={identity.name}
+              avatarUrl={identity.avatarUrl}
+              initials={identity.initials}
+              avatarColor={identity.avatarColor}
+              bio={identity.bio}
+              favoritePlace={identity.favoritePlace}
+              onChangeDisplayName={handleChangeDisplayName}
+              onOpenAccountModal={(mode) => {
+                setDrawerOpen(false);
+                setAccountModalMode(mode);
+                setAccountModalOpen(true);
+              }}
+              isHostMode={isController}
+              onToggleHostMode={handleToggleHostMode}
+              lowLatencyAudio={noiseSuppression}
+              onToggleLowLatencyAudio={() => {
+                setNoiseSuppression((prev) => {
+                  const next = !prev;
+                  showToast(
+                    next
+                      ? "Voice noise suppression enabled"
+                      : "Voice noise suppression off",
+                    "info"
+                  );
+                  return next;
+                });
+              }}
+              syncMode={syncMode}
+              voiceStatus={voice.status}
+              isStandalone={pwa.isStandalone}
+              onOpenAppMode={handleOpenAppMode}
+            />
+          )}
+        </div>
+      </GlassSheetModal>
 
       <MediaSourceModal
         isOpen={moviePickerOpen}
@@ -1130,56 +1327,99 @@ export function WatchRoomShell({
         onClose={() => setAppPromptOpen(false)}
       />
 
-      {/* Leave Room Confirmation Modal */}
-      {leaveModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="leave-room-title"
-          className="animate-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLeaveModalOpen(false);
-          }}
-        >
-          <div className="liquid-glass-elevated animate-sheet-in w-full max-w-sm rounded-t-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom,0px))] sm:rounded-[28px] sm:p-6">
-            <h2 id="leave-room-title" className="text-lg font-semibold text-white">
-              Leave Watch Room?
-            </h2>
-            <p className="mt-1.5 text-sm text-[#A1A1AA]">
-              You will exit <span className="text-white">{initialRoom.name}</span> (
-              <span className="font-mono">{initialRoom.code}</span>) and return to the
-              Imaginé home screen.
-            </p>
-            <div className="mt-5 flex flex-col gap-2.5">
-              <div className="flex flex-col gap-2.5 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => setLeaveModalOpen(false)}
-                  className="liquid-glass-pill liquid-press min-h-[44px] flex-1 rounded-full px-4 py-2.5 text-sm font-semibold text-white"
-                >
-                  Stay in Room
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmLeave}
-                  className="liquid-press min-h-[44px] flex-1 rounded-full border border-rose-400/40 bg-rose-600/90 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(225,29,72,0.35)] hover:bg-rose-500"
-                >
-                  Leave Room
-                </button>
-              </div>
-              {isController && (
-                <button
-                  type="button"
-                  onClick={() => void handleEndRoom()}
-                  className="liquid-press min-h-[40px] w-full rounded-full border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-zinc-300 hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
-                >
-                  End Room (Close Code for Everyone)
-                </button>
-              )}
-            </div>
+      {/* Leave Room Confirmation GlassSheetModal (calm Leave Room + red 2-step End Room for Host) */}
+      <GlassSheetModal
+        isOpen={leaveModalOpen}
+        onClose={() => {
+          setLeaveModalOpen(false);
+          setConfirmEndRoom(false);
+        }}
+        labelledBy="leave-room-title"
+        maxWidthClassName="max-w-sm"
+        showDragHandle
+      >
+        <h2 id="leave-room-title" className="text-lg font-semibold text-white">
+          Leave Watch Room?
+        </h2>
+        <p className="mt-1.5 text-sm text-[#A1A1AA]">
+          You will exit <span className="text-white">{initialRoom.name}</span> (
+          <span className="font-mono">{initialRoom.code}</span>) and return to the
+          Imaginé home screen.
+        </p>
+        <div className="mt-5 flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                setLeaveModalOpen(false);
+                setConfirmEndRoom(false);
+              }}
+              className="liquid-btn-primary liquid-press min-h-[44px] flex-1 rounded-full px-4 py-2.5 text-sm font-semibold"
+            >
+              Stay in Room
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmLeave}
+              className="liquid-glass-pill liquid-press min-h-[44px] flex-1 rounded-full px-4 py-2.5 text-sm font-semibold text-white hover:border-white/30"
+            >
+              Leave Room
+            </button>
           </div>
+          {isController && (
+            <button
+              type="button"
+              onClick={() => void handleEndRoom()}
+              className={cn(
+                "liquid-press inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold text-white",
+                confirmEndRoom
+                  ? "border-rose-300/60 bg-rose-600 shadow-[0_8px_24px_rgba(225,29,72,0.5)] hover:bg-rose-500"
+                  : "border-rose-400/40 bg-rose-600/80 shadow-[0_6px_18px_rgba(225,29,72,0.3)] hover:bg-rose-600"
+              )}
+            >
+              {confirmEndRoom && (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {confirmEndRoom
+                  ? "Tap again to end for everyone"
+                  : "End Room (Close Code for Everyone)"}
+              </span>
+            </button>
+          )}
         </div>
-      )}
+      </GlassSheetModal>
+
+      {/* Host Closed Room Notice GlassSheetModal for remote participants */}
+      <GlassSheetModal
+        isOpen={roomEndedModalOpen}
+        onClose={() => router.push("/")}
+        labelledBy="room-ended-title"
+        maxWidthClassName="max-w-sm"
+        dismissDisabled
+        showDragHandle={false}
+      >
+        <div className="text-center">
+          <div className="liquid-glass-slot mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-rose-300">
+            <Tv className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 id="room-ended-title" className="mt-3 text-lg font-semibold text-white">
+            Room Ended by Host
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">
+            <span className="text-white">{initialRoom.name}</span> (
+            <span className="font-mono">{initialRoom.code}</span>) has been closed
+            by the host. Thanks for watching together!
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push("/")}
+            className="liquid-btn-primary liquid-press mt-5 inline-flex min-h-[46px] w-full items-center justify-center rounded-full px-5 text-sm font-semibold"
+          >
+            Back to Home
+          </button>
+        </div>
+      </GlassSheetModal>
     </div>
   );
 }

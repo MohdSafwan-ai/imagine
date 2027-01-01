@@ -56,6 +56,7 @@ export interface VoiceClientAdapter {
     seatIndex?: number;
   }) => Promise<boolean>;
   setMicrophoneEnabled: (enabled: boolean) => Promise<boolean>;
+  setNoiseSuppression?: (enabled: boolean) => Promise<void>;
   unlockAudio: () => Promise<void>;
 }
 
@@ -70,11 +71,11 @@ export interface VoiceSessionController {
   participants: VoiceParticipantInfo[];
   speakingIds: Set<string>;
   joinAsListener: () => Promise<void>;
-  claimVoiceSeat: (seatIndex?: number) => Promise<void>;
+  claimVoiceSeat: (seatIndex?: number) => Promise<boolean>;
   stepDownToListener: () => Promise<void>;
   joinVoice: () => Promise<void>;
   leaveVoice: () => Promise<void>;
-  toggleMute: () => Promise<void>;
+  toggleMute: () => Promise<boolean>;
   unlockAudio: () => Promise<void>;
   clearError: () => void;
 }

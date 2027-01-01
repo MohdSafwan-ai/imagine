@@ -1,4 +1,6 @@
+import { list } from "@vercel/blob";
 import { NextResponse } from "next/server";
+import { getServerSessionFromRequest } from "@/lib/auth-session";
 import { sanitizeRoomCode } from "@/lib/utils";
 import {
   createPresignedCloudUpload,
@@ -10,6 +12,16 @@ const SUPABASE_FREE_MAX_BYTES = 50 * 1024 * 1024;
 const VERCEL_BLOB_HOBBY_MAX_BYTES = 1024 * 1024 * 1024;
 const CLOUD_S3_SINGLE_PUT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 
+function formatBytes(bytes: number): string {
+  const clamped = Math.max(0, bytes);
+  if (clamped < 1024) return `${clamped} B`;
+  if (clamped < 1024 * 1024) return `${(clamped / 1024).toFixed(1)} KB`;
+  if (clamped < 1024 * 1024 * 1024) {
+    return `${(clamped / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(clamped / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 interface PresignUploadRequestBody {
   roomCode?: unknown;
   fileName?: unknown;
@@ -18,6 +30,14 @@ interface PresignUploadRequestBody {
 }
 
 export async function POST(request: Request) {
+  const session = getServerSessionFromRequest(request);
+  if (!session || !session.userId.startsWith("acct_")) {
+    return NextResponse.json(
+      { error: "Sign in with your account first to upload room videos." },
+      { status: 401 }
+    );
+  }
+
   let body: PresignUploadRequestBody;
   try {
     body = (await request.json()) as PresignUploadRequestBody;
@@ -38,7 +58,9 @@ export async function POST(request: Request) {
     rawFileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100) || "video.mp4";
 
   const fileSize =
-    typeof body.fileSize === "number" && Number.isFinite(body.fileSize)
+    typeof body.fileSize === "number" &&
+    Number.isFinite(body.fileSize) &&
+    body.fileSize > 0
       ? body.fileSize
       : 0;
 
@@ -87,11 +109,45 @@ export async function POST(request: Request) {
 
   // Priority 2: Provisioned Vercel Blob store (up to 1 GB store capacity)
   if (process.env.BLOB_READ_WRITE_TOKEN?.trim()) {
+    let totalUsedBytes = 0;
+    let cursor: string | undefined;
+    try {
+      do {
+        const page = await list({ prefix: "rooms/", limit: 100, cursor });
+        for (const blob of page.blobs) {
+          totalUsedBytes += blob.size;
+        }
+        cursor = page.hasMore ? page.cursor : undefined;
+      } while (cursor);
+    } catch (error) {
+      console.error("Failed to inspect Vercel Blob storage usage:", error);
+      return NextResponse.json(
+        { error: "Could not verify available Vercel Blob storage capacity." },
+        { status: 500 }
+      );
+    }
+
+    const remainingBytes = Math.max(0, VERCEL_BLOB_HOBBY_MAX_BYTES - totalUsedBytes);
+
     if (fileSize > VERCEL_BLOB_HOBBY_MAX_BYTES) {
       return NextResponse.json(
         {
-          error:
-            "This file exceeds the 1 GB Vercel Blob free storage cap. Compress to <= 1 GB MP4 or delete older videos from the list.",
+          error: `This file (${formatBytes(fileSize)}) exceeds the 1 GB Vercel Blob free storage cap (${formatBytes(remainingBytes)} remaining). Compress to <= 1 GB MP4 or delete older videos from the list.`,
+          remainingBytes,
+          totalUsedBytes,
+          storageLimitBytes: VERCEL_BLOB_HOBBY_MAX_BYTES,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (totalUsedBytes + fileSize > VERCEL_BLOB_HOBBY_MAX_BYTES) {
+      return NextResponse.json(
+        {
+          error: `Not enough Vercel Blob storage space: ${formatBytes(remainingBytes)} remaining of 1 GB cap, but this video is ${formatBytes(fileSize)}. Delete older videos from the list first.`,
+          remainingBytes,
+          totalUsedBytes,
+          storageLimitBytes: VERCEL_BLOB_HOBBY_MAX_BYTES,
         },
         { status: 400 }
       );
@@ -104,6 +160,7 @@ export async function POST(request: Request) {
       key: `rooms/${cleanRoomCode}/${Date.now()}-${safeFileName}`,
       handleUploadUrl: "/api/storage/blob-upload",
       maxFileBytes: VERCEL_BLOB_HOBBY_MAX_BYTES,
+      remainingBytes,
     });
   }
 

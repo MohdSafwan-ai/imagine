@@ -44,7 +44,9 @@ body {
 
   input,
   textarea,
-  [contenteditable] {
+  [contenteditable],
+  [data-selectable="true"],
+  .wt-selectable {
     -webkit-user-select: text;
     user-select: text;
   }
@@ -127,31 +129,31 @@ body::-webkit-scrollbar,
 
 .liquid-glass-elevated {
   background: linear-gradient(
-    160deg,
-    rgba(255, 255, 255, 0.115) 0%,
-    rgba(24, 31, 48, 0.82) 38%,
-    rgba(11, 15, 26, 0.92) 100%
+    162deg,
+    rgba(24, 31, 49, 0.95) 0%,
+    rgba(13, 17, 29, 0.97) 42%,
+    rgba(8, 11, 20, 0.985) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.17);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 0 28px rgba(255, 255, 255, 0.03),
-    0 28px 72px rgba(0, 0, 0, 0.72);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  backdrop-filter: blur(10px) saturate(150%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 24px rgba(255, 255, 255, 0.025),
+    0 28px 72px rgba(0, 0, 0, 0.84);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
 }
 
 .liquid-glass-bar {
   background: linear-gradient(
     180deg,
-    rgba(14, 19, 31, 0.84) 0%,
-    rgba(9, 12, 20, 0.9) 100%
+    rgba(12, 16, 27, 0.93) 0%,
+    rgba(8, 11, 19, 0.97) 100%
   );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 10px 30px rgba(0, 0, 0, 0.4);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  backdrop-filter: blur(10px) saturate(150%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 10px 30px rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  backdrop-filter: blur(18px) saturate(155%);
 }
 
 .liquid-glass-pill {
@@ -426,6 +428,44 @@ body::-webkit-scrollbar,
   animation: wt-gentle-float 5.2s ease-in-out 1.2s infinite;
 }
 
+@keyframes wt-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: wt-toast-in 240ms var(--ease-spring) both;
+}
+
+@keyframes wt-seek-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.animate-seek-ripple {
+  animation: wt-seek-ripple 650ms var(--ease-fluid) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-wt-float,
   .animate-ambient-drift,
@@ -435,6 +475,8 @@ body::-webkit-scrollbar,
   .animate-popover-in,
   .animate-msg-in,
   .animate-fade-up,
+  .animate-toast-in,
+  .animate-seek-ripple,
   .animate-voice-ripple,
   .animate-voice-ripple-delayed,
   .animate-voice-bar-1,
@@ -443,7 +485,9 @@ body::-webkit-scrollbar,
   .animate-voice-bar-4,
   .animate-liquid-shimmer,
   .animate-gentle-float,
-  .animate-gentle-float-delayed {
+  .animate-gentle-float-delayed,
+  .animate-ping,
+  .animate-pulse {
     animation: none !important;
   }
 

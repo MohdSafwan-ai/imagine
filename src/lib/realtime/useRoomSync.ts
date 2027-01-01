@@ -103,6 +103,7 @@ interface UseRoomSyncOptions {
   onRemoteMessagesHydrated: (messages: ChatMessage[]) => void;
   onRemoteReaction: (reaction: RoomReaction) => void;
   onRemoteClearChat: () => void;
+  onRemoteRoomEnded?: () => void;
 }
 
 type LocalTabEnvelope =
@@ -114,7 +115,25 @@ type LocalTabEnvelope =
   | { type: "chat_message"; senderClientId: string; payload: ChatMessage }
   | { type: "reaction"; senderClientId: string; payload: RoomReaction }
   | { type: "clear_chat"; senderClientId: string }
+  | { type: "room_ended"; senderClientId: string }
   | { type: "controller_change"; senderClientId: string; payload: ControllerChangePayload };
+
+function safePostBcMessage(
+  bc: BroadcastChannel | null,
+  message: LocalTabEnvelope
+): void {
+  if (!bc) return;
+  try {
+    bc.postMessage(message);
+  } catch {
+    // Ignore closed channel errors during rapid unmount/navigation
+  }
+}
+
+function getClientTabSuffix(clientId: string): string {
+  const idx = clientId.lastIndexOf(":");
+  return idx >= 0 ? clientId.slice(idx) : "";
+}
 
 function mapDbRowToChatMessage(row: DbRoomMessageRow): ChatMessage {
   return {
@@ -162,6 +181,7 @@ export function useRoomSync({
   onRemoteMessagesHydrated,
   onRemoteReaction,
   onRemoteClearChat,
+  onRemoteRoomEnded,
 }: UseRoomSyncOptions) {
   const [syncMode, setSyncMode] = useState<SyncTransportMode>(() =>
     isSupabaseConfigured() ? "connecting" : "local-tabs"
@@ -204,6 +224,7 @@ export function useRoomSync({
   const onRemoteMessagesHydratedRef = useRef(onRemoteMessagesHydrated);
   const onRemoteReactionRef = useRef(onRemoteReaction);
   const onRemoteClearChatRef = useRef(onRemoteClearChat);
+  const onRemoteRoomEndedRef = useRef(onRemoteRoomEnded);
 
   useEffect(() => {
     currentMovieRef.current = currentMovie;
@@ -214,6 +235,7 @@ export function useRoomSync({
     onRemoteMessagesHydratedRef.current = onRemoteMessagesHydrated;
     onRemoteReactionRef.current = onRemoteReaction;
     onRemoteClearChatRef.current = onRemoteClearChat;
+    onRemoteRoomEndedRef.current = onRemoteRoomEnded;
   }, [
     currentMovie,
     onRemotePlayback,
@@ -223,6 +245,7 @@ export function useRoomSync({
     onRemoteMessagesHydrated,
     onRemoteReaction,
     onRemoteClearChat,
+    onRemoteRoomEnded,
   ]);
 
   const selfPresenceRef = useRef<PresencePayload>({
@@ -377,10 +400,18 @@ export function useRoomSync({
     const bc = new BroadcastChannel(`watchtogether-room-${roomCode}`);
     bcRef.current = bc;
 
+    const selfTabSuffix = `:${runtimeTabId}`;
     const upsertPeer = (peer: PresencePayload) => {
-      if (peer.clientId === clientId) return;
+      if (!peer.clientId || peer.clientId === clientId || peer.clientId.endsWith(selfTabSuffix)) {
+        return;
+      }
+      const peerTabSuffix = getClientTabSuffix(peer.clientId);
       setRemotePresence((prev) => {
-        const filtered = prev.filter((p) => p.clientId !== peer.clientId);
+        const filtered = prev.filter(
+          (p) =>
+            p.clientId !== peer.clientId &&
+            (!peerTabSuffix || !p.clientId.endsWith(peerTabSuffix))
+        );
         return [...filtered, peer];
       });
     };
@@ -391,10 +422,10 @@ export function useRoomSync({
 
       if (msg.type === "presence_hello") {
         upsertPeer(msg.presence);
-        bc.postMessage({
+        safePostBcMessage(bc, {
           type: "presence_ping",
           presence: selfPresenceRef.current,
-        } satisfies LocalTabEnvelope);
+        });
       } else if (msg.type === "presence_ping") {
         upsertPeer(msg.presence);
       } else if (msg.type === "presence_bye") {
@@ -425,6 +456,10 @@ export function useRoomSync({
         if (msg.senderClientId !== clientId) {
           onRemoteClearChatRef.current();
         }
+      } else if (msg.type === "room_ended") {
+        if (msg.senderClientId !== clientId) {
+          onRemoteRoomEndedRef.current?.();
+        }
       } else if (msg.type === "controller_change") {
         if (msg.senderClientId !== clientId && msg.payload?.controllerClientId) {
           setControllerState((prev) =>
@@ -435,26 +470,28 @@ export function useRoomSync({
       }
     };
 
-    bc.postMessage({
+    safePostBcMessage(bc, {
       type: "presence_hello",
       presence: selfPresenceRef.current,
-    } satisfies LocalTabEnvelope);
+    });
 
     const handleBeforeUnload = () => {
-      bc.postMessage({
+      safePostBcMessage(bc, {
         type: "presence_bye",
         senderClientId: clientId,
-      } satisfies LocalTabEnvelope);
+      });
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handleBeforeUnload);
 
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handleBeforeUnload);
       handleBeforeUnload();
       bcRef.current = null;
       bc.close();
     };
-  }, [roomCode, clientId]);
+  }, [roomCode, clientId, runtimeTabId]);
 
   // Supabase Realtime (Presence + Broadcast + Postgres Changes) + automatic reconnect & wake catch-up
   useEffect(() => {
@@ -480,10 +517,15 @@ export function useRoomSync({
       .on("presence", { event: "sync" }, () => {
         const state = sharedChannel.presenceState<PresencePayload>();
         const peers: PresencePayload[] = [];
+        const selfTabSuffix = `:${runtimeTabId}`;
         let bestRemoteCtrl: ControllerChangePayload | null = null;
         Object.values(state).forEach((entries) => {
           entries.forEach((entry) => {
-            if (entry.clientId && entry.clientId !== clientId) {
+            if (
+              entry.clientId &&
+              entry.clientId !== clientId &&
+              !entry.clientId.endsWith(selfTabSuffix)
+            ) {
               peers.push(entry);
               if (
                 entry.controllerClientId &&
@@ -532,6 +574,15 @@ export function useRoomSync({
       })
       .on("broadcast", { event: "clear_chat" }, () => {
         onRemoteClearChatRef.current();
+      })
+      .on("broadcast", { event: "room_ended" }, ({ payload }) => {
+        const senderClientId =
+          payload && typeof payload === "object" && "senderClientId" in payload
+            ? (payload as { senderClientId?: string }).senderClientId
+            : undefined;
+        if (!senderClientId || senderClientId !== clientId) {
+          onRemoteRoomEndedRef.current?.();
+        }
       })
       .on("broadcast", { event: "controller_change" }, ({ payload }) => {
         const ctrl = payload as ControllerChangePayload | undefined;
@@ -591,7 +642,11 @@ export function useRoomSync({
         if (cancelled) return;
         if (status === "SUBSCRIBED") {
           setSyncMode("supabase");
-          await sharedChannel.track(selfPresenceRef.current);
+          try {
+            await sharedChannel.track(selfPresenceRef.current);
+          } catch {
+            // Ignore transient track errors during teardown/reconnect
+          }
           await Promise.all([fetchMessageHistory(), fetchRoomState()]);
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           setSyncMode("connecting");
@@ -619,7 +674,7 @@ export function useRoomSync({
       void fetchMessageHistory();
       void fetchRoomState();
       if (sharedChannel.state === "joined") {
-        void sharedChannel.track(selfPresenceRef.current);
+        void sharedChannel.track(selfPresenceRef.current).catch(() => {});
       } else if (!cancelled) {
         setReconnectTick((n) => n + 1);
       }
@@ -642,20 +697,17 @@ export function useRoomSync({
       channelRef.current = null;
       void supabase.removeChannel(sharedChannel);
     };
-  }, [roomCode, clientId, reconnectTick, fetchMessageHistory, fetchRoomState]);
+  }, [roomCode, clientId, runtimeTabId, reconnectTick, fetchMessageHistory, fetchRoomState]);
 
   useEffect(() => {
     const channel = channelRef.current;
     if (channel && channel.state === "joined") {
-      void channel.track(selfPresenceRef.current);
+      void channel.track(selfPresenceRef.current).catch(() => {});
     }
-    const bc = bcRef.current;
-    if (bc) {
-      bc.postMessage({
-        type: "presence_ping",
-        presence: selfPresenceRef.current,
-      } satisfies LocalTabEnvelope);
-    }
+    safePostBcMessage(bcRef.current, {
+      type: "presence_ping",
+      presence: selfPresenceRef.current,
+    });
   }, [isHost, isInVoice, isMuted, seatIndex, identity.name, identity.avatarUrl, syncMode, controllerState]);
 
   const broadcastPlayback = useCallback(
@@ -670,19 +722,19 @@ export function useRoomSync({
         sentAt: Date.now(),
       };
       if (channelRef.current?.state === "joined") {
-        void channelRef.current.send({
-          type: "broadcast",
-          event: "playback_sync",
-          payload: fullPayload,
-        });
+        void channelRef.current
+          .send({
+            type: "broadcast",
+            event: "playback_sync",
+            payload: fullPayload,
+          })
+          .catch(() => {});
       }
-      if (bcRef.current) {
-        bcRef.current.postMessage({
-          type: "playback_sync",
-          senderClientId: clientId,
-          payload: fullPayload,
-        } satisfies LocalTabEnvelope);
-      }
+      safePostBcMessage(bcRef.current, {
+        type: "playback_sync",
+        senderClientId: clientId,
+        payload: fullPayload,
+      });
       if (
         payload.action !== "heartbeat" &&
         currentMovieRef.current.sourceType !== "local"
@@ -704,7 +756,7 @@ export function useRoomSync({
               { onConflict: "room_code" }
             )
             .then(({ error }) => {
-              if (error) {
+              if (error && process.env.NODE_ENV !== "production") {
                 console.warn("Unable to persist room playback state:", error.message);
               }
             });
@@ -730,19 +782,19 @@ export function useRoomSync({
             : movie,
       };
       if (channelRef.current?.state === "joined") {
-        void channelRef.current.send({
-          type: "broadcast",
-          event: "movie_change",
-          payload,
-        });
+        void channelRef.current
+          .send({
+            type: "broadcast",
+            event: "movie_change",
+            payload,
+          })
+          .catch(() => {});
       }
-      if (bcRef.current) {
-        bcRef.current.postMessage({
-          type: "movie_change",
-          senderClientId: clientId,
-          payload,
-        } satisfies LocalTabEnvelope);
-      }
+      safePostBcMessage(bcRef.current, {
+        type: "movie_change",
+        senderClientId: clientId,
+        payload,
+      });
       if (movie.sourceType !== "local") {
         lastLocalControlAtRef.current = Date.now();
         const supabase = getSupabaseClient();
@@ -761,7 +813,7 @@ export function useRoomSync({
               { onConflict: "room_code" }
             )
             .then(({ error }) => {
-              if (error) {
+              if (error && process.env.NODE_ENV !== "production") {
                 console.warn("Unable to persist room video:", error.message);
               }
             });
@@ -774,19 +826,19 @@ export function useRoomSync({
   const broadcastChat = useCallback(
     (message: ChatMessage) => {
       if (channelRef.current?.state === "joined") {
-        void channelRef.current.send({
-          type: "broadcast",
-          event: "chat_message",
-          payload: message,
-        });
+        void channelRef.current
+          .send({
+            type: "broadcast",
+            event: "chat_message",
+            payload: message,
+          })
+          .catch(() => {});
       }
-      if (bcRef.current) {
-        bcRef.current.postMessage({
-          type: "chat_message",
-          senderClientId: clientId,
-          payload: message,
-        } satisfies LocalTabEnvelope);
-      }
+      safePostBcMessage(bcRef.current, {
+        type: "chat_message",
+        senderClientId: clientId,
+        payload: message,
+      });
       const supabase = getSupabaseClient();
       if (supabase) {
         void supabase
@@ -820,37 +872,37 @@ export function useRoomSync({
   const broadcastReaction = useCallback(
     (reaction: RoomReaction) => {
       if (channelRef.current?.state === "joined") {
-        void channelRef.current.send({
-          type: "broadcast",
-          event: "reaction",
-          payload: reaction,
-        });
+        void channelRef.current
+          .send({
+            type: "broadcast",
+            event: "reaction",
+            payload: reaction,
+          })
+          .catch(() => {});
       }
-      if (bcRef.current) {
-        bcRef.current.postMessage({
-          type: "reaction",
-          senderClientId: clientId,
-          payload: reaction,
-        } satisfies LocalTabEnvelope);
-      }
+      safePostBcMessage(bcRef.current, {
+        type: "reaction",
+        senderClientId: clientId,
+        payload: reaction,
+      });
     },
     [clientId]
   );
 
   const broadcastClearChat = useCallback(() => {
     if (channelRef.current?.state === "joined") {
-      void channelRef.current.send({
-        type: "broadcast",
-        event: "clear_chat",
-        payload: { senderId: identity.id },
-      });
+      void channelRef.current
+        .send({
+          type: "broadcast",
+          event: "clear_chat",
+          payload: { senderId: identity.id },
+        })
+        .catch(() => {});
     }
-    if (bcRef.current) {
-      bcRef.current.postMessage({
-        type: "clear_chat",
-        senderClientId: clientId,
-      } satisfies LocalTabEnvelope);
-    }
+    safePostBcMessage(bcRef.current, {
+      type: "clear_chat",
+      senderClientId: clientId,
+    });
     const supabase = getSupabaseClient();
     if (supabase) {
       void supabase
@@ -865,18 +917,48 @@ export function useRoomSync({
     }
   }, [identity.id, roomCode, clientId]);
 
+  const broadcastRoomEnded = useCallback(() => {
+    if (channelRef.current?.state === "joined") {
+      void channelRef.current
+        .send({
+          type: "broadcast",
+          event: "room_ended",
+          payload: { senderId: identity.id, senderClientId: clientId },
+        })
+        .catch(() => {});
+    }
+    safePostBcMessage(bcRef.current, {
+      type: "room_ended",
+      senderClientId: clientId,
+    });
+  }, [identity.id, clientId]);
+
   const assignController = useCallback(
     (target: { controllerClientId?: string; controllerId: string; controllerName: string }) => {
-      const matchedPeer = remotePresence.find(
-        (p) =>
-          p.clientId === target.controllerClientId || p.id === target.controllerId
-      );
-      const resolvedClientId =
-        matchedPeer?.clientId || target.controllerClientId || target.controllerId;
+      const isTargetingSelf =
+        target.controllerClientId === clientId ||
+        (!target.controllerClientId &&
+          identity.id.startsWith("acct_") &&
+          target.controllerId === identity.id);
+      const matchedPeer = isTargetingSelf
+        ? undefined
+        : remotePresence.find(
+            (p) =>
+              (target.controllerClientId &&
+                p.clientId === target.controllerClientId) ||
+              p.id === target.controllerId
+          );
+      const resolvedClientId = isTargetingSelf
+        ? clientId
+        : matchedPeer?.clientId || target.controllerClientId || target.controllerId;
       const next: ControllerChangePayload = {
         controllerClientId: resolvedClientId,
-        controllerId: matchedPeer?.id || target.controllerId,
-        controllerName: matchedPeer?.name || target.controllerName,
+        controllerId: isTargetingSelf
+          ? identity.id
+          : matchedPeer?.id || target.controllerId,
+        controllerName: isTargetingSelf
+          ? identity.name
+          : matchedPeer?.name || target.controllerName,
         assignedAt: Date.now(),
       };
       setControllerState(next);
@@ -889,22 +971,22 @@ export function useRoomSync({
         controllerAssignedAt: next.assignedAt,
       };
       if (channelRef.current?.state === "joined") {
-        void channelRef.current.track(selfPresenceRef.current);
-        void channelRef.current.send({
-          type: "broadcast",
-          event: "controller_change",
-          payload: next,
-        });
+        void channelRef.current.track(selfPresenceRef.current).catch(() => {});
+        void channelRef.current
+          .send({
+            type: "broadcast",
+            event: "controller_change",
+            payload: next,
+          })
+          .catch(() => {});
       }
-      if (bcRef.current) {
-        bcRef.current.postMessage({
-          type: "controller_change",
-          senderClientId: clientId,
-          payload: next,
-        } satisfies LocalTabEnvelope);
-      }
+      safePostBcMessage(bcRef.current, {
+        type: "controller_change",
+        senderClientId: clientId,
+        payload: next,
+      });
     },
-    [clientId, remotePresence]
+    [clientId, identity.id, identity.name, remotePresence]
   );
 
   const claimController = useCallback(() => {
@@ -943,10 +1025,12 @@ export function useRoomSync({
 
   const liveParticipants: Participant[] = useMemo(() => {
     const dedupedByCanonicalId = new Map<string, PresencePayload>();
+    const selfTabSuffix = `:${runtimeTabId}`;
 
     remotePresence.forEach((peer) => {
       if (
         peer.clientId === clientId ||
+        peer.clientId.endsWith(selfTabSuffix) ||
         (identity.id.startsWith("acct_") && peer.id === identity.id)
       ) {
         return;
@@ -1007,6 +1091,7 @@ export function useRoomSync({
     ];
   }, [
     clientId,
+    runtimeTabId,
     identity.id,
     identity.name,
     identity.initials,
@@ -1051,5 +1136,6 @@ export function useRoomSync({
     broadcastChat,
     broadcastReaction,
     broadcastClearChat,
+    broadcastRoomEnded,
   };
 }

@@ -5,6 +5,7 @@ import { ImagePlus, Loader2, Sparkles, Sticker, Trash2, UserCheck } from "lucide
 import type { UserSticker } from "@/types";
 import type { LocalIdentity } from "@/lib/identity";
 import { BUILT_IN_STICKERS, prepareGalleryStickerFile } from "@/lib/stickers";
+import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 interface StickerTrayProps {
@@ -22,6 +23,32 @@ interface StickerState {
   stickers: UserSticker[];
 }
 
+function StickerTileImage({ src, alt }: { src: string; alt: string }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const hasFailed = failedSrc === src;
+
+  if (hasFailed) {
+    return (
+      <span className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-xl bg-white/[0.04] px-1 text-center">
+        <Sticker className="h-4 w-4 text-zinc-400" aria-hidden="true" />
+        <span className="max-w-full truncate text-[9px] font-medium text-zinc-400">
+          {alt}
+        </span>
+      </span>
+    );
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailedSrc(src)}
+      className="h-full w-full rounded-xl object-contain"
+    />
+  );
+}
+
 export function StickerTray({
   identity,
   onSendReaction,
@@ -34,6 +61,7 @@ export function StickerTray({
     ownerId: "",
     stickers: [],
   });
+  const [customCaption, setCustomCaption] = useState("");
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -101,6 +129,11 @@ export function StickerTray({
     }
 
     const targetOwnerId = identity.id;
+    const resolvedLabel =
+      customCaption.trim().slice(0, 32) ||
+      rawFile.name.replace(/\.[^/.]+$/, "").slice(0, 32) ||
+      "Sticker";
+
     setError("");
     setUploading(true);
 
@@ -108,10 +141,7 @@ export function StickerTray({
       const prepared = await prepareGalleryStickerFile(rawFile);
       const formData = new FormData();
       formData.append("file", prepared);
-      formData.append(
-        "label",
-        rawFile.name.replace(/\.[^/.]+$/, "").slice(0, 32) || "Sticker"
-      );
+      formData.append("label", resolvedLabel);
 
       const res = await fetch("/api/stickers/upload", {
         method: "POST",
@@ -133,7 +163,9 @@ export function StickerTray({
             ? [uploaded, ...prev.stickers.filter((s) => s.ownerId === targetOwnerId)]
             : [uploaded],
       }));
+      setCustomCaption("");
       setActiveTab("mine");
+      showToast("Sticker added to your vault", "success");
     } catch {
       setError("Network error while uploading sticker.");
     } finally {
@@ -167,6 +199,7 @@ export function StickerTray({
             (item) => !(item.id === sticker.id && item.ownerId === targetOwnerId)
           ),
         }));
+        showToast("Sticker removed", "info");
       } else {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setError(data.error || "Could not remove sticker.");
@@ -186,19 +219,20 @@ export function StickerTray({
       : [];
 
   return (
-    <div className="liquid-glass-elevated animate-popover-in absolute bottom-full left-2 right-2 mb-2.5 origin-bottom rounded-[24px] p-3 sm:left-auto sm:right-6 sm:w-[360px]">
+    <div className="liquid-glass-elevated animate-popover-in absolute bottom-full left-2 right-2 z-40 mb-2.5 max-w-[calc(100vw-1rem)] origin-bottom rounded-[24px] p-3 sm:left-auto sm:right-6 sm:w-[360px]">
       {/* Quick floating reactions */}
       <div className="flex items-center justify-between gap-1 border-b border-white/[0.08] pb-2">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 xs:gap-1">
           {REACTION_EMOJIS.map((emoji) => (
             <button
               key={emoji}
               type="button"
+              aria-label={`React with ${emoji}`}
               onClick={() => {
                 onSendReaction(emoji);
                 onClose();
               }}
-              className="liquid-press flex h-8 w-8 items-center justify-center rounded-full text-lg hover:scale-115 hover:bg-white/[0.12]"
+              className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-lg hover:scale-110 hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               {emoji}
             </button>
@@ -211,11 +245,11 @@ export function StickerTray({
             onClose();
             onOpenAccountSwitch();
           }}
-          title={`Signed in as ${identity.name} (${identity.id})`}
-          className="liquid-glass-pill liquid-press inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold text-[#E4E4E7] hover:text-white"
+          title={`Account: ${identity.name}`}
+          className="liquid-glass-pill liquid-press inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold text-[#E4E4E7] hover:text-white"
         >
-          <UserCheck className="h-3 w-3 text-sky-400" aria-hidden="true" />
-          <span className="max-w-[74px] truncate">{identity.name}</span>
+          <UserCheck className="h-3 w-3 shrink-0 text-sky-400" aria-hidden="true" />
+          <span className="max-w-[70px] truncate">{identity.name}</span>
         </button>
       </div>
 
@@ -225,7 +259,7 @@ export function StickerTray({
           type="button"
           onClick={() => setActiveTab("mine")}
           className={cn(
-            "liquid-press flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold",
+            "liquid-press flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold",
             activeTab === "mine" ? "liquid-btn-primary" : "text-[#A1A1AA] hover:text-white"
           )}
         >
@@ -237,7 +271,7 @@ export function StickerTray({
           type="button"
           onClick={() => setActiveTab("pack")}
           className={cn(
-            "liquid-press flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold",
+            "liquid-press flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold",
             activeTab === "pack" ? "liquid-btn-primary" : "text-[#A1A1AA] hover:text-white"
           )}
         >
@@ -265,7 +299,7 @@ export function StickerTray({
                   onClose();
                   onOpenAccountSwitch();
                 }}
-                className="liquid-btn-primary liquid-press mt-2.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
+                className="liquid-btn-primary liquid-press mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-4 text-xs font-semibold"
               >
                 <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Sign In / Create Account
@@ -274,12 +308,12 @@ export function StickerTray({
           ) : (
             <>
               <div className="flex items-center justify-between gap-2 text-[11px] text-[#A1A1AA]">
-                <span className="truncate">
+                <span className="min-w-0 truncate">
                   Private Vault: <strong className="text-white">{identity.name}</strong>
                 </span>
                 <label
                   className={cn(
-                    "liquid-glass-pill liquid-press inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-white",
+                    "liquid-glass-pill liquid-press inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white focus-within:ring-2 focus-within:ring-sky-400/70",
                     uploading ? "cursor-wait opacity-75" : "cursor-pointer hover:border-white/35"
                   )}
                 >
@@ -297,6 +331,21 @@ export function StickerTray({
                     className="sr-only"
                   />
                 </label>
+              </div>
+
+              <div>
+                <label htmlFor="sticker-custom-caption" className="sr-only">
+                  Optional sticker label before uploading
+                </label>
+                <input
+                  id="sticker-custom-caption"
+                  type="text"
+                  maxLength={32}
+                  value={customCaption}
+                  onChange={(e) => setCustomCaption(e.target.value)}
+                  placeholder="Optional caption before upload..."
+                  className="liquid-glass-well min-h-[38px] w-full min-w-0 rounded-xl px-3 text-base text-white placeholder:text-[#A1A1AA]/70 focus:border-white/35 focus:outline-none"
+                />
               </div>
 
               {loading ? (
@@ -329,12 +378,7 @@ export function StickerTray({
                         title={`Send "${stk.label}"`}
                         className="liquid-press flex h-full w-full items-center justify-center"
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={stk.imageUrl}
-                          alt={stk.label}
-                          className="h-full w-full rounded-xl object-contain"
-                        />
+                        <StickerTileImage src={stk.imageUrl} alt={stk.label} />
                       </button>
 
                       <button
@@ -342,12 +386,12 @@ export function StickerTray({
                         disabled={deletingId === stk.id}
                         onClick={() => void handleDeleteSticker(stk)}
                         aria-label={`Delete ${stk.label}`}
-                        className="liquid-glass-pill absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full text-zinc-300 opacity-85 hover:text-rose-300 sm:opacity-0 sm:group-hover:opacity-100"
+                        className="liquid-glass-pill absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 opacity-90 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                       >
                         {deletingId === stk.id ? (
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
+                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                         ) : (
-                          <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
                         )}
                       </button>
                     </div>
@@ -370,12 +414,7 @@ export function StickerTray({
               title={stk.label}
               className="liquid-glass-well liquid-press flex aspect-square items-center justify-center rounded-2xl p-1 hover:border-white/30"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={stk.imageUrl}
-                alt={stk.label}
-                className="h-full w-full rounded-xl object-contain"
-              />
+              <StickerTileImage src={stk.imageUrl} alt={stk.label} />
             </button>
           ))}
         </div>

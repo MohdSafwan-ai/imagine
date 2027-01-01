@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegistrar } from "@/components/pwa/PwaRegistrar";
+import { ToastViewport } from "@/components/ui/ToastViewport";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -33,6 +34,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  interactiveWidget: "resizes-content",
   themeColor: "#07090F",
   colorScheme: "dark",
 };
@@ -45,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full bg-[#07090F] text-white flex flex-col selection:bg-[#38BDF8]/30 selection:text-white">
         <PwaRegistrar />
+        <ToastViewport />
         {children}
       </body>
     </html>

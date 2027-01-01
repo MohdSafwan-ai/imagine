@@ -48,28 +48,28 @@ export function HostControls({
       className="liquid-glass rounded-2xl p-3.5 sm:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="liquid-glass-slot flex h-7 w-7 items-center justify-center rounded-xl text-white">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="liquid-glass-slot flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-white">
             <Crown className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
           </span>
           <h2
             id="host-controls-heading"
-            className="text-sm font-semibold text-white sm:text-base"
+            className="truncate text-sm font-semibold text-white sm:text-base"
           >
             Admin Panel
           </h2>
         </div>
 
-        <span className="liquid-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-[#D4D4D8]">
+        <span className="liquid-glass-pill inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-[#D4D4D8]">
           {isController ? (
             <>
-              <Crown className="h-3 w-3 text-amber-300" aria-hidden="true" />
-              <span>You Control Video</span>
+              <Crown className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
+              <span className="truncate">You Control Video</span>
             </>
           ) : (
             <>
-              <Lock className="h-3 w-3 text-zinc-400" aria-hidden="true" />
-              <span>Admin: {controllerName || "Host"}</span>
+              <Lock className="h-3 w-3 shrink-0 text-zinc-400" aria-hidden="true" />
+              <span className="truncate">Admin: {controllerName || "Host"}</span>
             </>
           )}
         </span>
@@ -85,9 +85,9 @@ export function HostControls({
           <button
             type="button"
             onClick={onTakeControl}
-            className="liquid-btn-primary liquid-press inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold sm:text-sm"
+            className="liquid-btn-primary liquid-press inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold sm:text-sm"
           >
-            <Crown className="h-4 w-4 text-[#07090F]" aria-hidden="true" />
+            <Crown className="h-4 w-4 shrink-0 text-[#07090F]" aria-hidden="true" />
             <span>Take Video Control &amp; Choose Source</span>
           </button>
         </div>
@@ -101,12 +101,12 @@ export function HostControls({
             >
               {isPlaying ? (
                 <>
-                  <Pause className="h-4 w-4 text-[#07090F]" aria-hidden="true" />
+                  <Pause className="h-4 w-4 shrink-0 text-[#07090F]" aria-hidden="true" />
                   <span>Pause</span>
                 </>
               ) : (
                 <>
-                  <Play className="h-4 w-4 text-[#07090F]" aria-hidden="true" />
+                  <Play className="h-4 w-4 shrink-0 text-[#07090F]" aria-hidden="true" />
                   <span>Play</span>
                 </>
               )}
@@ -117,7 +117,7 @@ export function HostControls({
               onClick={onSeekBackward}
               className="liquid-glass-pill liquid-press inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 py-2.5 text-xs font-medium text-white sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              <RotateCcw className="h-4 w-4 text-[#A1A1AA]" aria-hidden="true" />
+              <RotateCcw className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
               <span>-10s</span>
             </button>
 
@@ -126,7 +126,7 @@ export function HostControls({
               onClick={onSeekForward}
               className="liquid-glass-pill liquid-press inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 py-2.5 text-xs font-medium text-white sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              <RotateCw className="h-4 w-4 text-[#A1A1AA]" aria-hidden="true" />
+              <RotateCw className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
               <span>+10s</span>
             </button>
 
@@ -136,7 +136,7 @@ export function HostControls({
               title={`Current: ${currentMovieTitle}`}
               className="liquid-glass-pill liquid-press inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 py-2.5 text-xs font-medium text-white sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              <Film className="h-4 w-4 text-zinc-300" aria-hidden="true" />
+              <Film className="h-4 w-4 shrink-0 text-zinc-300" aria-hidden="true" />
               <span className="truncate">Choose Video</span>
             </button>
           </div>
@@ -144,16 +144,17 @@ export function HostControls({
           {otherParticipants.length > 0 && onHandOffControl && (
             <div className="liquid-glass-well rounded-xl p-2.5">
               <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#A1A1AA]">
-                <UserCheck className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                Pass video control to a friend:
+                <UserCheck className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+                <span>Pass video control to a friend:</span>
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {otherParticipants.map((p) => (
                   <button
                     key={p.id}
                     type="button"
+                    aria-label={`Pass video control to ${p.name}`}
                     onClick={() => onHandOffControl(p)}
-                    className="liquid-glass-pill liquid-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-white hover:border-white/30"
+                    className="liquid-glass-pill liquid-press inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-white hover:border-white/30"
                   >
                     <UserAvatar
                       avatarUrl={p.avatarUrl}

@@ -53,7 +53,7 @@ export function Header() {
                 onClick={() => setFullscreenPromptOpen(true)}
                 title="Fullscreen App (No Browser Bars)"
                 aria-label="Open Fullscreen App setup"
-                className="liquid-glass-pill liquid-press inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 sm:min-h-[40px] sm:px-3.5 sm:text-sm"
+                className="liquid-glass-pill liquid-press inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 sm:min-w-0 sm:px-3.5 sm:text-sm"
               >
                 <Maximize2 className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
                 <span className="hidden sm:inline whitespace-nowrap">Full App</span>
@@ -65,7 +65,7 @@ export function Header() {
               onClick={() => setLoginOpen(true)}
               title={isSignedIn ? "Manage account & DP" : "Sign in or create account"}
               aria-label={isSignedIn ? `${identity.name} — Manage account` : "Sign In"}
-              className="liquid-glass-pill liquid-press inline-flex min-h-[38px] items-center gap-1.5 xs:gap-2 rounded-full px-2.5 xs:px-3.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 sm:min-h-[40px] sm:px-4 sm:text-sm"
+              className="liquid-glass-pill liquid-press inline-flex min-h-[44px] shrink-0 items-center gap-1.5 xs:gap-2 rounded-full px-2.5 xs:px-3.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 sm:px-4 sm:text-sm"
             >
               {isSignedIn ? (
                 <>
@@ -76,7 +76,7 @@ export function Header() {
                     alt={identity.name}
                     className="h-6 w-6 text-[9px] ring-1 ring-white/25"
                   />
-                  <span className="max-w-[72px] truncate xs:max-w-[110px] sm:max-w-[160px]">
+                  <span className="max-w-[64px] truncate xs:max-w-[104px] sm:max-w-[160px]">
                     {identity.name}
                   </span>
                   <Camera

@@ -31,6 +31,58 @@ interface SeatRoleApiResponse {
   error?: string;
 }
 
+function isIosDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iP(ad|hone|od)/i.test(ua) ||
+    (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua))
+  );
+}
+
+function isInsecureOrigin(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    !window.isSecureContext &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1"
+  );
+}
+
+function isMicPermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const name = "name" in error ? String(error.name) : "";
+  const message = "message" in error ? String(error.message) : "";
+  return (
+    name === "NotAllowedError" ||
+    name === "PermissionDeniedError" ||
+    /permission\s*denied|not\s*allowed|denied\s*by\s*system/i.test(
+      `${name} ${message}`
+    )
+  );
+}
+
+function formatMicErrorMessage(
+  error: unknown,
+  context: "join" | "toggle"
+): string {
+  if (isInsecureOrigin()) {
+    return context === "join"
+      ? "Seated in listen-only mode. Mobile browsers require HTTPS for microphone access."
+      : "Mobile browsers require HTTPS for microphone access.";
+  }
+  if (isMicPermissionDeniedError(error)) {
+    return "Microphone permission denied — allow mic access in browser settings.";
+  }
+  const msg =
+    error instanceof Error && error.message
+      ? error.message
+      : "Microphone unavailable";
+  return context === "join"
+    ? `Seated with mic muted (${msg}).`
+    : `Could not enable microphone: ${msg}`;
+}
+
 function isParticipantMicMuted(participant: Participant): boolean {
   const micPub = participant.getTrackPublication(Track.Source.Microphone);
   if (!micPub) return true;
@@ -252,15 +304,35 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
 
     if (!this.lifecycleCleanup) {
       const handleLifecycleResume = () => {
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden"
+        ) {
+          return;
+        }
         void this.resumeBackgroundAudio();
+      };
+      const handleUserGesture = () => {
+        const needsResume =
+          this.keepAliveCtx?.state === "suspended" ||
+          this.localVadCtx?.state === "suspended" ||
+          Boolean(this.keepAliveAudio && this.keepAliveAudio.paused) ||
+          Boolean(this.room && !this.room.canPlaybackAudio);
+        if (needsResume) {
+          void this.resumeBackgroundAudio();
+        }
       };
       document.addEventListener("visibilitychange", handleLifecycleResume);
       document.addEventListener("resume", handleLifecycleResume);
       window.addEventListener("focus", handleLifecycleResume);
+      window.addEventListener("pointerdown", handleUserGesture, { passive: true });
+      window.addEventListener("keydown", handleUserGesture, { passive: true });
       this.lifecycleCleanup = () => {
         document.removeEventListener("visibilitychange", handleLifecycleResume);
         document.removeEventListener("resume", handleLifecycleResume);
         window.removeEventListener("focus", handleLifecycleResume);
+        window.removeEventListener("pointerdown", handleUserGesture);
+        window.removeEventListener("keydown", handleUserGesture);
       };
     }
   }
@@ -276,12 +348,27 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
     if (this.keepAliveAudio && this.keepAliveAudio.paused) {
       void this.keepAliveAudio.play().catch(() => {});
     }
-    if (this.localVadCtx && this.localVadCtx.state === "suspended") {
+    const isVisible =
+      typeof document === "undefined" || document.visibilityState === "visible";
+    if (
+      isVisible &&
+      this.localVadCtx &&
+      this.localVadCtx.state === "suspended"
+    ) {
       try {
         await this.localVadCtx.resume();
       } catch {
         // Ignore
       }
+    }
+    if (
+      isVisible &&
+      !this.localVadTimer &&
+      !isIosDevice() &&
+      this.room &&
+      !isParticipantMicMuted(this.room.localParticipant)
+    ) {
+      this.startLocalVoiceMonitor(this.room);
     }
     if (this.audioContainer) {
       const elements = this.audioContainer.querySelectorAll("audio");
@@ -363,7 +450,10 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
 
   private startLocalVoiceMonitor(room: Room) {
     this.stopLocalVoiceMonitor();
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isIosDevice()) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
 
     const micPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
     const mediaTrack = micPub?.track?.mediaStreamTrack;
@@ -377,6 +467,9 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
 
     try {
       const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
       const clonedTrack = mediaTrack.clone();
       const stream = new MediaStream([clonedTrack]);
       const source = ctx.createMediaStreamSource(stream);
@@ -389,15 +482,17 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
       this.localVadStream = stream;
 
       this.localVadTimer = window.setInterval(() => {
-        if (!this.room || isParticipantMicMuted(this.room.localParticipant)) {
+        if (
+          !this.room ||
+          (typeof document !== "undefined" && document.visibilityState !== "visible") ||
+          ctx.state !== "running" ||
+          isParticipantMicMuted(this.room.localParticipant)
+        ) {
           if (this.localMicSpeaking) {
             this.localMicSpeaking = false;
             this.syncSpeakingSet();
           }
           return;
-        }
-        if (ctx.state === "suspended") {
-          void ctx.resume().catch(() => {});
         }
         analyser.getByteTimeDomainData(samples);
         let sumSq = 0;
@@ -531,9 +626,7 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
     });
 
     room.on(RoomEvent.MediaDevicesError, (error: Error) => {
-      callbacks.onError(
-        `Microphone error: ${error.message || "permission or device unavailable."}`
-      );
+      callbacks.onError(formatMicErrorMessage(error, "toggle"));
     });
 
     room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
@@ -604,25 +697,16 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
     callbacks: VoiceAdapterCallbacks
   ): Promise<boolean> {
     try {
-      await room.localParticipant.setMicrophoneEnabled(true);
+      await room.localParticipant.setMicrophoneEnabled(true, {
+        echoCancellation: true,
+        noiseSuppression: this.activeConfig?.noiseSuppression ?? true,
+        autoGainControl: true,
+      });
       callbacks.onMutedChange(false);
       return true;
     } catch (micError) {
       callbacks.onMutedChange(true);
-      const isInsecureOrigin =
-        typeof window !== "undefined" &&
-        !window.isSecureContext &&
-        window.location.hostname !== "localhost" &&
-        window.location.hostname !== "127.0.0.1";
-      if (isInsecureOrigin) {
-        callbacks.onError(
-          "Seated in listen-only mode. Mobile browsers require HTTPS for microphone access."
-        );
-      } else {
-        const msg =
-          micError instanceof Error ? micError.message : "Microphone unavailable";
-        callbacks.onError(`Seated with mic muted (${msg}).`);
-      }
+      callbacks.onError(formatMicErrorMessage(micError, "join"));
       return false;
     }
   }
@@ -876,6 +960,29 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
     this.callbacks?.onStatusChange("disconnected");
   }
 
+  public async setNoiseSuppression(enabled: boolean): Promise<void> {
+    if (this.activeConfig) {
+      this.activeConfig.noiseSuppression = enabled;
+    }
+    if (!this.room) return;
+    const micPub = this.room.localParticipant.getTrackPublication(
+      Track.Source.Microphone
+    );
+    const mediaTrack = micPub?.track?.mediaStreamTrack;
+    if (!mediaTrack || typeof mediaTrack.applyConstraints !== "function") {
+      return;
+    }
+    try {
+      await mediaTrack.applyConstraints({
+        noiseSuppression: enabled,
+        echoCancellation: true,
+        autoGainControl: true,
+      });
+    } catch {
+      // Ignore devices or browsers that reject live constraint updates
+    }
+  }
+
   public async setMicrophoneEnabled(enabled: boolean): Promise<boolean> {
     if (!this.room) return false;
     if (enabled && !this.room.localParticipant.permissions?.canPublish) {
@@ -884,7 +991,17 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
       return false;
     }
     try {
-      await this.room.localParticipant.setMicrophoneEnabled(enabled);
+      await this.room.localParticipant.setMicrophoneEnabled(
+        enabled,
+        enabled
+          ? {
+              echoCancellation: true,
+              noiseSuppression: this.activeConfig?.noiseSuppression ?? true,
+              autoGainControl: true,
+            }
+          : undefined
+      );
+      this.callbacks?.onError(null);
       this.callbacks?.onMutedChange(!enabled);
       if (enabled) {
         this.startLocalVoiceMonitor(this.room);
@@ -894,9 +1011,7 @@ export class LiveKitVoiceAdapter implements VoiceClientAdapter {
       this.emitParticipants();
       return true;
     } catch (error) {
-      const msg =
-        error instanceof Error ? error.message : "Microphone permission denied";
-      this.callbacks?.onError(`Could not enable microphone: ${msg}`);
+      this.callbacks?.onError(formatMicErrorMessage(error, "toggle"));
       this.callbacks?.onMutedChange(true);
       return false;
     }

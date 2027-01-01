@@ -6,12 +6,11 @@ import {
   Check,
   Copy,
   Crown,
-  Film,
   Info,
   Loader2,
-  LogOut,
   Mic,
   MicOff,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Trash2,
@@ -27,8 +26,37 @@ import {
   subscribeTabIdentity,
 } from "@/lib/identity";
 import { saveProfileDetailsOnServer } from "@/lib/profiles";
+import { showToast } from "@/lib/toast";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { cn } from "@/lib/utils";
+
+async function copyTextVerified(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  if (typeof document !== "undefined") {
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 interface ParticipantsPanelProps {
   participants: Participant[];
@@ -41,30 +69,35 @@ export function ParticipantsPanel({
 }: ParticipantsPanelProps) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(roomCode);
-    } catch {
-      // Ignore clipboard permission errors in restricted contexts
+  const invitePath = `/room/${roomCode}?host=0`;
+  const inviteUrl =
+    typeof window !== "undefined" ? `${window.location.origin}${invitePath}` : invitePath;
+
+  const handleCopyInvite = async () => {
+    const ok = await copyTextVerified(inviteUrl);
+    if (!ok) {
+      showToast("Copy unavailable — select the invite link below.", "warning");
+      return;
     }
     setCopied(true);
+    showToast("Invite link copied!", "success");
     window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (
     <section className="liquid-glass rounded-2xl p-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-zinc-300" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-white">
+        <div className="flex min-w-0 items-center gap-2">
+          <Users className="h-4 w-4 shrink-0 text-zinc-300" aria-hidden="true" />
+          <h2 className="truncate text-base font-semibold text-white">
             Participants ({participants.length})
           </h2>
         </div>
 
         <button
           type="button"
-          onClick={handleCopy}
-          className="liquid-glass-pill liquid-press inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-white"
+          onClick={() => void handleCopyInvite()}
+          className="liquid-glass-pill liquid-press inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-white"
         >
           {copied ? (
             <>
@@ -74,13 +107,32 @@ export function ParticipantsPanel({
           ) : (
             <>
               <Copy className="h-3.5 w-3.5 text-zinc-300" aria-hidden="true" />
-              <span>Invite</span>
+              <span>Copy Link</span>
             </>
           )}
         </button>
       </div>
 
-      <ul className="mt-4 space-y-2.5">
+      {/* Copyable invite link & room code card */}
+      <div className="liquid-glass-well mt-3 rounded-2xl px-3.5 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-[#A1A1AA]">Invite Link</span>
+          <span
+            data-selectable="true"
+            className="font-mono text-[11px] font-semibold text-sky-300"
+          >
+            {roomCode}
+          </span>
+        </div>
+        <p
+          data-selectable="true"
+          className="mt-1 truncate font-mono text-xs text-zinc-200"
+        >
+          {inviteUrl}
+        </p>
+      </div>
+
+      <ul className="mt-3.5 space-y-2.5">
         {participants.map((p) => (
           <li
             key={p.id}
@@ -100,7 +152,7 @@ export function ParticipantsPanel({
                     {p.isSelf ? `${p.name} (You)` : p.name}
                   </span>
                   {p.isHost && (
-                    <span className="liquid-glass-pill inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-zinc-200">
+                    <span className="liquid-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-zinc-200">
                       <Crown className="h-2.5 w-2.5 text-amber-300" aria-hidden="true" />
                       Host
                     </span>
@@ -152,8 +204,6 @@ interface SettingsPanelProps {
   onOpenAccountModal: (mode: "switch" | "edit") => void;
   isHostMode: boolean;
   onToggleHostMode: () => void;
-  quality: string;
-  onChangeQuality: (quality: string) => void;
   lowLatencyAudio: boolean;
   onToggleLowLatencyAudio: () => void;
   syncMode: SyncTransportMode;
@@ -174,8 +224,6 @@ export function SettingsPanel({
   onOpenAccountModal,
   isHostMode,
   onToggleHostMode,
-  quality,
-  onChangeQuality,
   lowLatencyAudio,
   onToggleLowLatencyAudio,
   syncMode,
@@ -211,6 +259,7 @@ export function SettingsPanel({
       setNameDraft(null);
       setSaveError("");
       setSaveStatus("saved");
+      showToast("Display name updated", "success");
       return;
     }
 
@@ -233,6 +282,7 @@ export function SettingsPanel({
     signInWithProfile(result.profile);
     setNameDraft(null);
     setSaveStatus("saved");
+    showToast("Display name saved to your account", "success");
   };
 
   return (
@@ -244,51 +294,50 @@ export function SettingsPanel({
         </div>
 
         <div className="mt-4 space-y-3">
+          {/* Clean Profile Card (no raw acct_ IDs, consolidated Edit Profile & DP + Manage Account) */}
           <div className="liquid-glass-well rounded-2xl p-3.5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex min-w-0 items-start gap-3">
-                <UserAvatar
-                  avatarUrl={avatarUrl}
-                  initials={initials}
-                  avatarColor={avatarColor}
-                  alt={displayName}
-                  className="h-11 w-11 text-xs ring-1 ring-white/25"
-                />
-                <div className="min-w-0">
-                  <p className="text-xs font-mono text-sky-300">Active ID: {identityId}</p>
-                  <p className="text-sm font-semibold text-white">{displayName}</p>
-                  {bio && <p className="mt-0.5 text-xs text-[#D4D4D8]">{bio}</p>}
-                  {favoritePlace && (
-                    <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
-                      Place: {favoritePlace}
-                    </p>
-                  )}
+            <div className="flex min-w-0 items-start gap-3">
+              <UserAvatar
+                avatarUrl={avatarUrl}
+                initials={initials}
+                avatarColor={avatarColor}
+                alt={displayName}
+                className="h-11 w-11 shrink-0 text-xs ring-1 ring-white/25"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="truncate text-sm font-semibold text-white">
+                    {displayName}
+                  </p>
+                  <span className="rounded-full border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                    {isSignedIn ? "Account" : "Guest"}
+                  </span>
                 </div>
+                {bio && <p className="mt-1 text-xs text-[#D4D4D8]">{bio}</p>}
+                {favoritePlace && (
+                  <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
+                    Place: {favoritePlace}
+                  </p>
+                )}
               </div>
-              <div className="flex flex-wrap shrink-0 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onOpenAccountModal("edit")}
-                  className="liquid-glass-pill liquid-press inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:border-white/30"
-                >
-                  <Camera className="h-3 w-3" aria-hidden="true" />
-                  Change DP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenAccountModal("edit")}
-                  className="liquid-glass-pill liquid-press rounded-full px-2.5 py-1 text-[11px] font-semibold text-white"
-                >
-                  Edit Details
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenAccountModal("switch")}
-                  className="liquid-btn-primary liquid-press rounded-full px-2.5 py-1 text-[11px] font-semibold"
-                >
-                  Account
-                </button>
-              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 xs:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => onOpenAccountModal("edit")}
+                className="liquid-glass-pill liquid-press inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-sky-200 hover:border-white/30 hover:text-white"
+              >
+                <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Edit Profile &amp; DP</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenAccountModal("switch")}
+                className="liquid-btn-primary liquid-press inline-flex min-h-[38px] items-center justify-center rounded-full px-3 py-1.5 text-xs font-semibold"
+              >
+                Manage Account
+              </button>
             </div>
           </div>
 
@@ -315,12 +364,12 @@ export function SettingsPanel({
                     setSaveError("");
                   }
                 }}
-                className="liquid-glass-well min-h-[40px] min-w-0 flex-1 rounded-xl px-3 text-base text-white focus:border-white/40 focus:outline-none sm:text-sm"
+                className="liquid-glass-well min-h-[42px] w-full min-w-0 flex-1 rounded-xl px-3 text-base text-white focus:border-white/40 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={saveStatus === "saving"}
-                className="liquid-btn-primary liquid-press inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold disabled:opacity-60"
+                className="liquid-btn-primary liquid-press inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold disabled:opacity-60"
               >
                 {saveStatus === "saving" && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -342,35 +391,18 @@ export function SettingsPanel({
             )}
           </form>
 
-          <div className="liquid-glass-well flex items-center justify-between gap-3 rounded-2xl p-3.5">
-            <div>
-              <p className="text-sm font-medium text-white">Stream Quality</p>
-              <p className="text-xs text-[#A1A1AA]">Preferred playback resolution</p>
-            </div>
-            <select
-              aria-label="Stream quality"
-              value={quality}
-              onChange={(e) => onChangeQuality(e.target.value)}
-              className="liquid-glass-pill min-h-[40px] rounded-full px-3.5 text-sm text-white focus:border-white/40 focus:outline-none"
-            >
-              <option value="1080p" className="bg-[#0B0E17] text-white">1080p</option>
-              <option value="720p" className="bg-[#0B0E17] text-white">720p</option>
-              <option value="Auto" className="bg-[#0B0E17] text-white">Auto</option>
-            </select>
-          </div>
-
           <button
             type="button"
             onClick={onToggleLowLatencyAudio}
-            className="liquid-glass-well liquid-press flex w-full min-h-[56px] items-center justify-between gap-3 rounded-2xl p-3.5 text-left"
+            className="liquid-glass-well liquid-press flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl p-3.5 text-left"
           >
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-white">Voice Noise Suppression</p>
               <p className="text-xs text-[#A1A1AA]">LiveKit audio clarity preference</p>
             </div>
             <span
               className={cn(
-                "rounded-full px-3.5 py-1 text-xs font-semibold transition-colors",
+                "shrink-0 rounded-full px-3.5 py-1 text-xs font-semibold transition-colors",
                 lowLatencyAudio
                   ? "liquid-btn-primary"
                   : "liquid-glass-pill text-[#A1A1AA]"
@@ -380,42 +412,48 @@ export function SettingsPanel({
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled={isHostMode}
-            onClick={onToggleHostMode}
-            className="liquid-glass-well liquid-press flex w-full min-h-[56px] items-center justify-between gap-3 rounded-2xl p-3.5 text-left disabled:opacity-80"
-          >
-            <div>
-              <p className="text-sm font-medium text-white">Video Admin Control</p>
-              <p className="text-xs text-[#A1A1AA]">
-                {isHostMode
-                  ? "You currently control playback and video sources"
-                  : "Claim video playback and source control"}
-              </p>
+          {/* Read-only info chip when already Admin; interactive button when not Admin */}
+          {isHostMode ? (
+            <div className="liquid-glass-well flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl p-3.5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Video Admin Control</p>
+                <p className="text-xs text-[#A1A1AA]">
+                  You currently control playback and video sources
+                </p>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/12 px-3 py-1 text-xs font-semibold text-amber-200">
+                <ShieldCheck className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                <span>Admin</span>
+              </span>
             </div>
-            <span
-              className={cn(
-                "rounded-full px-3.5 py-1 text-xs font-semibold transition-colors",
-                isHostMode
-                  ? "liquid-btn-primary"
-                  : "liquid-glass-pill text-[#A1A1AA]"
-              )}
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleHostMode}
+              className="liquid-glass-well liquid-press flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl p-3.5 text-left"
             >
-              {isHostMode ? "Admin" : "Take Control"}
-            </span>
-          </button>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Video Admin Control</p>
+                <p className="text-xs text-[#A1A1AA]">
+                  Claim video playback and source control
+                </p>
+              </div>
+              <span className="liquid-glass-pill shrink-0 rounded-full px-3.5 py-1 text-xs font-semibold text-white">
+                Take Control
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => onOpenAppMode?.()}
             disabled={!onOpenAppMode}
-            className="liquid-glass-well liquid-press flex w-full min-h-[56px] items-center justify-between gap-3 rounded-2xl p-3.5 text-left disabled:opacity-60"
+            className="liquid-glass-well liquid-press flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl p-3.5 text-left disabled:opacity-60"
           >
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 text-sm font-medium text-white">
                 <Smartphone className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
-                <span>Fullscreen App Mode</span>
+                <span className="truncate">Fullscreen App Mode</span>
               </p>
               <p className="text-xs text-[#A1A1AA]">
                 {isStandalone
@@ -465,9 +503,7 @@ interface MorePanelProps {
   roomCode: string;
   currentMovieTitle: string;
   isController: boolean;
-  onOpenMoviePicker: () => void;
   onClearChat: () => void;
-  onRequestLeave: () => void;
 }
 
 export function MorePanel({
@@ -475,52 +511,60 @@ export function MorePanel({
   roomCode,
   currentMovieTitle,
   isController,
-  onOpenMoviePicker,
   onClearChat,
-  onRequestLeave,
 }: MorePanelProps) {
+  const [confirmClear, setConfirmClear] = useState(false);
+
   return (
     <section className="liquid-glass space-y-3 rounded-2xl p-4">
       <div>
         <h2 className="text-base font-semibold text-white">Room Details</h2>
         <p className="mt-0.5 text-xs text-[#A1A1AA]">
-          {roomName} • Code <span className="font-mono text-white">{roomCode}</span>
+          {roomName} • Code{" "}
+          <span data-selectable="true" className="font-mono text-white">
+            {roomCode}
+          </span>
         </p>
         <p className="mt-1 text-xs text-[#A1A1AA]">
           Screening: <span className="text-white">{currentMovieTitle}</span>
         </p>
       </div>
 
-      <div className="space-y-2 pt-1">
-        {isController && (
-          <button
-            type="button"
-            onClick={onOpenMoviePicker}
-            className="liquid-glass-well liquid-press flex w-full min-h-[48px] items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-white hover:border-white/25"
-          >
-            <Film className="h-4 w-4 text-zinc-300" aria-hidden="true" />
-            Switch Video Source
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={onClearChat}
-          className="liquid-glass-well liquid-press flex w-full min-h-[48px] items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-white hover:border-white/25"
-        >
-          <Trash2 className="h-4 w-4 text-[#A1A1AA]" aria-hidden="true" />
-          Clear Room Chat
-        </button>
-
-        <button
-          type="button"
-          onClick={onRequestLeave}
-          className="liquid-press flex w-full min-h-[48px] items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/12 px-4 py-3 text-left text-sm font-medium text-rose-200 hover:bg-rose-500/20"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          Leave Watch Room
-        </button>
-      </div>
+      {isController && (
+        <div className="space-y-2 pt-1">
+          {!confirmClear ? (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="liquid-glass-well liquid-press flex min-h-[46px] w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-white hover:border-rose-400/35 hover:text-rose-200"
+            >
+              <Trash2 className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
+              <span>Clear Room Chat</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                className="liquid-glass-pill liquid-press min-h-[44px] flex-1 rounded-2xl px-3 py-2 text-xs font-semibold text-zinc-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClear(false);
+                  onClearChat();
+                }}
+                className="liquid-press inline-flex min-h-[44px] flex-[1.5] items-center justify-center gap-2 rounded-2xl border border-rose-400/45 bg-rose-600/85 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Tap again to clear chat</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -3,14 +3,17 @@
 import { memo, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import {
   AlertCircle,
+  ChevronUp,
   Crown,
   Loader2,
   Lock,
   Maximize2,
   Minimize2,
   Pause,
+  PictureInPicture2,
   Play,
   Radio,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Volume2,
@@ -18,6 +21,7 @@ import {
 } from "lucide-react";
 import type { CinemaProvider, DemoMovie } from "@/types";
 import type { SyncTransportMode } from "@/lib/realtime/useRoomSync";
+import { showToast } from "@/lib/toast";
 import {
   detectCinemaProvider,
   extractNumericTmdbId,
@@ -74,7 +78,7 @@ declare global {
   }
 }
 
-interface VideoPlayerProps {
+export interface VideoPlayerProps {
   movie: DemoMovie;
   isPlaying: boolean;
   duration: number;
@@ -93,8 +97,48 @@ interface VideoPlayerProps {
   onVidSrcReadyChange?: (ready: boolean) => void;
   onSwitchCinemaProvider?: (provider: CinemaProvider) => void;
   onToggleMute: () => void;
+  onVolumeChange?: (volume: number) => void;
+  onRetryMedia?: () => void;
   onOpenSourcePicker: () => void;
   onOpenAdminPanel?: () => void;
+}
+
+interface WebkitDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+
+interface WebkitElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
+interface WebkitVideoElement extends HTMLVideoElement {
+  webkitSupportsPresentationMode?: (mode: string) => boolean;
+  webkitSetPresentationMode?: (mode: string) => void;
+  webkitPresentationMode?: string;
+}
+
+function getActiveFullscreenElement(): Element | null {
+  if (typeof document === "undefined") return null;
+  const doc = document as WebkitDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function detectPipSupport(video: HTMLVideoElement | null): boolean {
+  if (typeof document === "undefined" || !video) return false;
+  if (video.disablePictureInPicture) return false;
+  const webkitVideo = video as WebkitVideoElement;
+  if (
+    typeof webkitVideo.webkitSupportsPresentationMode === "function" &&
+    webkitVideo.webkitSupportsPresentationMode("picture-in-picture") &&
+    typeof webkitVideo.webkitSetPresentationMode === "function"
+  ) {
+    return true;
+  }
+  return Boolean(
+    document.pictureInPictureEnabled &&
+      typeof video.requestPictureInPicture === "function"
+  );
 }
 
 function loadYouTubeIframeApi(): Promise<YTGlobal> {
@@ -351,6 +395,8 @@ export const VideoPlayer = memo(function VideoPlayer({
   onVidSrcReadyChange,
   onSwitchCinemaProvider,
   onToggleMute,
+  onVolumeChange,
+  onRetryMedia,
   onOpenSourcePicker,
   onOpenAdminPanel,
 }: VideoPlayerProps) {
@@ -358,8 +404,11 @@ export const VideoPlayer = memo(function VideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const ytHostRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytReadyRef = useRef<boolean>(false);
+  const pendingSeekRef = useRef<number | null>(null);
   const vidsrcFrameRef = useRef<HTMLIFrameElement>(null);
   const scrubberRef = useRef<PlaybackScrubberHandle | null>(null);
+  const volumeControlRef = useRef<HTMLDivElement>(null);
   const latestTimeRef = useRef<number>(0);
   const cinemaReadyMovieIdRef = useRef<string | null>(null);
   const cinemaProgressRef = useRef<number>(0);
@@ -370,10 +419,20 @@ export const VideoPlayer = memo(function VideoPlayer({
     status: "",
     at: 0,
   });
+
+  const [localVolume, setLocalVolume] = useState<number>(() =>
+    Math.max(0, Math.min(100, Number.isFinite(volume) ? volume : 85))
+  );
+  const [prevVolumeProp, setPrevVolumeProp] = useState<number>(volume);
+  if (prevVolumeProp !== volume) {
+    setPrevVolumeProp(volume);
+    setLocalVolume(Math.max(0, Math.min(100, Number.isFinite(volume) ? volume : 85)));
+  }
+
   const isPlayingRef = useRef<boolean>(isPlaying);
   const isControllerRef = useRef<boolean>(isController);
   const isMutedRef = useRef<boolean>(isMuted);
-  const volumeRef = useRef<number>(volume);
+  const volumeRef = useRef<number>(localVolume);
   const onPlaybackChangeRef = useRef(onPlaybackChange);
   const onTimeChangeRef = useRef(onTimeChange);
   const onDurationChangeRef = useRef(onDurationChange);
@@ -383,6 +442,7 @@ export const VideoPlayer = memo(function VideoPlayer({
   const ytElementId = useId().replace(/:/g, "");
 
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsDragY, setFsDragY] = useState(0);
   const [isBuffering, setIsBuffering] = useState(false);
   const [hudVisible, setHudVisible] = useState(false);
   const [prevIsPlaying, setPrevIsPlaying] = useState(isPlaying);
@@ -394,8 +454,29 @@ export const VideoPlayer = memo(function VideoPlayer({
     message: string;
   } | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const [supportsPip, setSupportsPip] = useState(false);
+  const [isPipActive, setIsPipActive] = useState(false);
+  const [seekRipple, setSeekRipple] = useState<{
+    side: "left" | "right";
+    key: number;
+  } | null>(null);
 
   const hudTimerRef = useRef<number | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const seekRippleTimerRef = useRef<number | null>(null);
+  const seekRippleKeyRef = useRef<number>(0);
+  const lastStageTapRef = useRef<{
+    at: number;
+    side: "left" | "right";
+  } | null>(null);
+  const fsSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  const suppressNextClickUntilRef = useRef<number>(0);
   const lastPointerTypeRef = useRef<string>("mouse");
 
   if (prevIsPlaying !== isPlaying) {
@@ -409,6 +490,17 @@ export const VideoPlayer = memo(function VideoPlayer({
     if (hudTimerRef.current !== null) {
       window.clearTimeout(hudTimerRef.current);
       hudTimerRef.current = null;
+    }
+  }, []);
+
+  const clearTapTimers = useCallback(() => {
+    if (singleTapTimerRef.current !== null) {
+      window.clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    if (seekRippleTimerRef.current !== null) {
+      window.clearTimeout(seekRippleTimerRef.current);
+      seekRippleTimerRef.current = null;
     }
   }, []);
 
@@ -438,14 +530,15 @@ export const VideoPlayer = memo(function VideoPlayer({
   useEffect(() => {
     return () => {
       clearHudTimer();
+      clearTapTimers();
     };
-  }, [clearHudTimer]);
+  }, [clearHudTimer, clearTapTimers]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
     isControllerRef.current = isController;
     isMutedRef.current = isMuted;
-    volumeRef.current = volume;
+    volumeRef.current = localVolume;
     onPlaybackChangeRef.current = onPlaybackChange;
     onTimeChangeRef.current = onTimeChange;
     onDurationChangeRef.current = onDurationChange;
@@ -456,7 +549,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     isPlaying,
     isController,
     isMuted,
-    volume,
+    localVolume,
     onPlaybackChange,
     onTimeChange,
     onDurationChange,
@@ -761,6 +854,7 @@ export const VideoPlayer = memo(function VideoPlayer({
   // Initialize YouTube IFrame Player when sourceType === "youtube"
   useEffect(() => {
     if (!isYouTube || !movie.youtubeId) {
+      ytReadyRef.current = false;
       if (ytPlayerRef.current) {
         ytPlayerRef.current.destroy();
         ytPlayerRef.current = null;
@@ -769,6 +863,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     }
 
     let cancelled = false;
+    ytReadyRef.current = false;
 
     void loadYouTubeIframeApi().then((YT) => {
       if (cancelled || !ytHostRef.current || !movie.youtubeId) return;
@@ -791,15 +886,36 @@ export const VideoPlayer = memo(function VideoPlayer({
         events: {
           onReady: (event) => {
             if (cancelled) return;
+            ytReadyRef.current = true;
             setIsBuffering(false);
             const dur = event.target.getDuration();
             if (Number.isFinite(dur) && dur > 0) {
-              onDurationChange(Math.floor(dur));
+              onDurationChangeRef.current(Math.floor(dur));
             }
-            event.target.setVolume(volume);
-            if (isMuted) event.target.mute();
-            else event.target.unMute();
-            if (isPlaying) event.target.playVideo();
+            const targetTime =
+              pendingSeekRef.current ??
+              (latestTimeRef.current > 0.5 ? latestTimeRef.current : null);
+            pendingSeekRef.current = null;
+            if (
+              targetTime !== null &&
+              Number.isFinite(targetTime) &&
+              targetTime > 0
+            ) {
+              event.target.seekTo(targetTime, true);
+              reportTime(targetTime);
+            }
+            const effectiveVolume = Math.max(0, Math.min(100, volumeRef.current));
+            event.target.setVolume(effectiveVolume);
+            if (isMutedRef.current || effectiveVolume === 0) {
+              event.target.mute();
+            } else {
+              event.target.unMute();
+            }
+            if (isPlayingRef.current) {
+              event.target.playVideo();
+            } else {
+              event.target.pauseVideo();
+            }
           },
           onStateChange: (event) => {
             if (cancelled) return;
@@ -811,11 +927,12 @@ export const VideoPlayer = memo(function VideoPlayer({
               setIsBuffering(false);
             }
             if (event.data === YTState.ENDED) {
-              onPlaybackChange(false);
+              onPlaybackChangeRef.current(false);
             }
           },
           onError: () => {
             if (cancelled) return;
+            ytReadyRef.current = false;
             setIsBuffering(false);
             setMediaErrorState({
               movieId: movie.id,
@@ -829,20 +946,20 @@ export const VideoPlayer = memo(function VideoPlayer({
 
     return () => {
       cancelled = true;
+      ytReadyRef.current = false;
       if (ytPlayerRef.current) {
         ytPlayerRef.current.destroy();
         ytPlayerRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isYouTube, movie.youtubeId]);
+  }, [isYouTube, movie.youtubeId, movie.id, retryKey, reportTime]);
 
   // Poll YouTube time while playing
   useEffect(() => {
     if (!isYouTube || !isPlaying) return;
     const timer = window.setInterval(() => {
       const player = ytPlayerRef.current;
-      if (!player || scrubberRef.current?.isScrubbing()) return;
+      if (!player || !ytReadyRef.current || scrubberRef.current?.isScrubbing()) return;
       try {
         const t = player.getCurrentTime();
         if (Number.isFinite(t)) reportTime(t);
@@ -872,7 +989,7 @@ export const VideoPlayer = memo(function VideoPlayer({
 
     if (isYouTube) {
       const yt = ytPlayerRef.current;
-      if (!yt) return;
+      if (!yt || !ytReadyRef.current) return;
       try {
         if (isPlaying) yt.playVideo();
         else yt.pauseVideo();
@@ -900,7 +1017,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     } else {
       video.pause();
     }
-  }, [isPlaying, isSyncedCinema, isYouTube, movie.id, movie.streamUrl, postCinemaCommand]);
+  }, [isPlaying, isSyncedCinema, isYouTube, movie.id, movie.streamUrl, retryKey, postCinemaCommand]);
 
   // Reset local playback position when movie changes (before any seekCommand applies)
   useEffect(() => {
@@ -908,6 +1025,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     cinemaProgressRef.current = 0;
     pendingCinemaSeekRef.current = null;
     pendingCinemaPlayingRef.current = null;
+    pendingSeekRef.current = null;
     scrubberRef.current?.updateTime(0);
   }, [movie.id, movie.streamUrl]);
 
@@ -933,10 +1051,15 @@ export const VideoPlayer = memo(function VideoPlayer({
     }
 
     if (isYouTube) {
-      try {
-        ytPlayerRef.current?.seekTo(target, true);
-      } catch {
-        // Ignore before player ready
+      const yt = ytPlayerRef.current;
+      if (yt && ytReadyRef.current) {
+        try {
+          yt.seekTo(target, true);
+        } catch {
+          pendingSeekRef.current = target;
+        }
+      } else {
+        pendingSeekRef.current = target;
       }
       return;
     }
@@ -949,19 +1072,20 @@ export const VideoPlayer = memo(function VideoPlayer({
 
   // Sync volume & mute state
   useEffect(() => {
+    const effectiveMuted = isMuted || localVolume === 0;
     if (isSyncedCinema) {
       if (cinemaReadyMovieIdRef.current === movie.id) {
-        postCinemaCommand({ type: isMuted ? "mute" : "unmute" });
+        postCinemaCommand({ type: effectiveMuted ? "mute" : "unmute" });
       }
       return;
     }
 
     if (isYouTube) {
       const yt = ytPlayerRef.current;
-      if (!yt) return;
+      if (!yt || !ytReadyRef.current) return;
       try {
-        yt.setVolume(volume);
-        if (isMuted) yt.mute();
+        yt.setVolume(Math.max(0, Math.min(100, localVolume)));
+        if (effectiveMuted) yt.mute();
         else yt.unMute();
       } catch {
         // Ignore
@@ -971,13 +1095,99 @@ export const VideoPlayer = memo(function VideoPlayer({
 
     const video = videoRef.current;
     if (!video) return;
-    video.volume = Math.max(0, Math.min(1, volume / 100));
-    video.muted = isMuted;
-  }, [volume, isMuted, isSyncedCinema, isYouTube, movie.id, postCinemaCommand]);
+    video.volume = Math.max(0, Math.min(1, localVolume / 100));
+    video.muted = effectiveMuted;
+  }, [localVolume, isMuted, isSyncedCinema, isYouTube, movie.id, retryKey, postCinemaCommand]);
+
+  // Sync Lock-Screen Media Metadata for non-Cinema playback
+  useEffect(() => {
+    if (isCinemaEmbed) return;
+    if (
+      typeof navigator === "undefined" ||
+      !("mediaSession" in navigator) ||
+      typeof MediaMetadata === "undefined"
+    ) {
+      return;
+    }
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: movie.title,
+        artist: "Imaginé",
+        album: movie.subtitle || "WatchTogether",
+      });
+      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+    } catch {
+      // Ignore browsers with restricted MediaSession API
+    }
+  }, [isCinemaEmbed, movie.id, movie.title, movie.subtitle, isPlaying]);
+
+  // Detect PiP support & track Picture-in-Picture events on HTML5 <video>
+  useEffect(() => {
+    if (isCinemaEmbed || isYouTube) {
+      const resetTimer = window.setTimeout(() => {
+        setSupportsPip(false);
+        setIsPipActive(false);
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
+    }
+
+    const video = videoRef.current;
+    if (!video) return;
+
+    const checkTimer = window.setTimeout(() => {
+      setSupportsPip(detectPipSupport(video));
+    }, 0);
+
+    const handleEnterPip = () => setIsPipActive(true);
+    const handleLeavePip = () => setIsPipActive(false);
+    const handleWebkitPresentation = () => {
+      const mode = (video as WebkitVideoElement).webkitPresentationMode;
+      setIsPipActive(mode === "picture-in-picture");
+    };
+
+    video.addEventListener("enterpictureinpicture", handleEnterPip);
+    video.addEventListener("leavepictureinpicture", handleLeavePip);
+    video.addEventListener("webkitpresentationmodechanged", handleWebkitPresentation);
+
+    return () => {
+      window.clearTimeout(checkTimer);
+      video.removeEventListener("enterpictureinpicture", handleEnterPip);
+      video.removeEventListener("leavepictureinpicture", handleLeavePip);
+      video.removeEventListener("webkitpresentationmodechanged", handleWebkitPresentation);
+    };
+  }, [isCinemaEmbed, isYouTube, movie.streamUrl, retryKey]);
+
+  // Close volume popover on outside pointerdown or Escape
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        volumeControlRef.current &&
+        !volumeControlRef.current.contains(event.target as Node)
+      ) {
+        setVolumeOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setVolumeOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [volumeOpen]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const active = Boolean(getActiveFullscreenElement());
+      setIsFullscreen(active);
+      if (!active) {
+        setFsDragY(0);
+      }
     };
     const handleVisibilityResume = () => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") {
@@ -991,9 +1201,11 @@ export const VideoPlayer = memo(function VideoPlayer({
       }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
     document.addEventListener("visibilitychange", handleVisibilityResume);
     return () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
       document.removeEventListener("visibilitychange", handleVisibilityResume);
     };
   }, [isSyncedCinema, isYouTube, movie.id, postCinemaCommand]);
@@ -1001,12 +1213,9 @@ export const VideoPlayer = memo(function VideoPlayer({
   useEffect(() => {
     if (!isFullscreen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        typeof document !== "undefined" &&
-        !document.fullscreenElement
-      ) {
+      if (event.key === "Escape" && !getActiveFullscreenElement()) {
         setIsFullscreen(false);
+        setFsDragY(0);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -1015,6 +1224,25 @@ export const VideoPlayer = memo(function VideoPlayer({
     };
   }, [isFullscreen]);
 
+  const exitFullscreenMode = useCallback(async () => {
+    const doc =
+      typeof document !== "undefined" ? (document as WebkitDocument) : null;
+    const activeEl = getActiveFullscreenElement();
+    if (activeEl && doc) {
+      try {
+        if (typeof doc.exitFullscreen === "function") {
+          await doc.exitFullscreen();
+        } else if (typeof doc.webkitExitFullscreen === "function") {
+          await doc.webkitExitFullscreen();
+        }
+      } catch {
+        // Ignore browser exit errors and still collapse theater fullscreen
+      }
+    }
+    setIsFullscreen(false);
+    setFsDragY(0);
+  }, []);
+
   const handleTapToWatch = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -1022,7 +1250,8 @@ export const VideoPlayer = memo(function VideoPlayer({
     if (Number.isFinite(resumeAt) && resumeAt > 0) {
       video.currentTime = resumeAt;
     }
-    video.muted = isMuted;
+    video.volume = Math.max(0, Math.min(1, localVolume / 100));
+    video.muted = isMuted || localVolume === 0;
     const playPromise = video.play();
     if (playPromise !== undefined) {
       playPromise
@@ -1038,30 +1267,188 @@ export const VideoPlayer = memo(function VideoPlayer({
       setAutoplayBlocked(false);
     }
   };
+
   const handleToggleFullscreen = async () => {
-    if (
-      isFullscreen &&
-      typeof document !== "undefined" &&
-      !document.fullscreenElement
-    ) {
-      setIsFullscreen(false);
+    if (isFullscreen) {
+      await exitFullscreenMode();
       return;
     }
-    const target = containerRef.current;
-    if (!target) return;
-    if (typeof target.requestFullscreen !== "function") {
-      setIsFullscreen((prev) => !prev);
+    const target = containerRef.current as WebkitElement | null;
+    if (!target) {
+      setIsFullscreen(true);
       return;
     }
     try {
-      if (!document.fullscreenElement) {
+      if (typeof target.requestFullscreen === "function") {
         await target.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
+        setIsFullscreen(true);
+        return;
+      }
+      if (typeof target.webkitRequestFullscreen === "function") {
+        await target.webkitRequestFullscreen();
+        setIsFullscreen(true);
+        return;
       }
     } catch {
-      setIsFullscreen((prev) => !prev);
+      // iPhone Safari & webviews fall back cleanly to CSS theater fullscreen
     }
+    setIsFullscreen(true);
+  };
+
+  const handleTogglePip = async () => {
+    const video = videoRef.current;
+    if (!video || typeof document === "undefined") return;
+    const webkitVideo = video as WebkitVideoElement;
+    try {
+      if (
+        typeof webkitVideo.webkitSupportsPresentationMode === "function" &&
+        webkitVideo.webkitSupportsPresentationMode("picture-in-picture") &&
+        typeof webkitVideo.webkitSetPresentationMode === "function"
+      ) {
+        const nextMode =
+          webkitVideo.webkitPresentationMode === "picture-in-picture"
+            ? "inline"
+            : "picture-in-picture";
+        webkitVideo.webkitSetPresentationMode(nextMode);
+        return;
+      }
+      if (document.pictureInPictureElement === video) {
+        await document.exitPictureInPicture();
+        return;
+      }
+      if (
+        document.pictureInPictureEnabled &&
+        typeof video.requestPictureInPicture === "function"
+      ) {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      showToast("Picture-in-Picture is available once the video starts loading.", "info");
+    }
+  };
+
+  const handleMuteClick = () => {
+    if (isMuted && localVolume === 0) {
+      setLocalVolume(65);
+      onVolumeChange?.(65);
+    }
+    onToggleMute();
+  };
+
+  const handleLocalVolumeChange = (nextRaw: number) => {
+    const next = Math.max(0, Math.min(100, Math.round(nextRaw)));
+    setLocalVolume(next);
+    onVolumeChange?.(next);
+    if (next > 0 && isMuted) {
+      onToggleMute();
+    } else if (next === 0 && !isMuted) {
+      onToggleMute();
+    }
+  };
+
+  const handleRetryMedia = () => {
+    setMediaErrorState(null);
+    setAutoplayBlocked(false);
+    setIsBuffering(true);
+    setRetryKey((prev) => prev + 1);
+    if (!isYouTube && !isCinemaEmbed && videoRef.current) {
+      try {
+        videoRef.current.load();
+      } catch {
+        // Keyed remount handles stream reload cleanly
+      }
+    }
+    onRetryMedia?.();
+  };
+
+  const safeDuration = duration > 0 ? duration : movie.durationSeconds;
+
+  const triggerDoubleTapSeek = (side: "left" | "right") => {
+    if (singleTapTimerRef.current !== null) {
+      window.clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    lastStageTapRef.current = null;
+
+    const currentTime = latestTimeRef.current;
+    const target =
+      side === "left"
+        ? Math.max(0, currentTime - 10)
+        : safeDuration > 0
+          ? Math.min(safeDuration, currentTime + 10)
+          : currentTime + 10;
+
+    latestTimeRef.current = target;
+    onSeekRef.current(target);
+    hideHud();
+
+    const nextKey = seekRippleKeyRef.current + 1;
+    seekRippleKeyRef.current = nextKey;
+    setSeekRipple({ side, key: nextKey });
+    if (seekRippleTimerRef.current !== null) {
+      window.clearTimeout(seekRippleTimerRef.current);
+    }
+    seekRippleTimerRef.current = window.setTimeout(() => {
+      setSeekRipple(null);
+      seekRippleTimerRef.current = null;
+    }, 680);
+  };
+
+  const handleContainerTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (!isFullscreen || e.touches.length !== 1) return;
+    if ((e.target as HTMLElement | null)?.closest('input[type="range"], button, a')) {
+      return;
+    }
+    const touch = e.touches[0];
+    const rect = containerRef.current?.getBoundingClientRect();
+    const relY = rect ? touch.clientY - rect.top : touch.clientY;
+    const maxStartY = rect ? Math.max(200, rect.height * 0.6) : 420;
+    if (relY > maxStartY) return;
+    fsSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      active: false,
+    };
+  };
+
+  const handleContainerTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    if (!isFullscreen || !fsSwipeRef.current || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dy = touch.clientY - fsSwipeRef.current.startY;
+    const dx = Math.abs(touch.clientX - fsSwipeRef.current.startX);
+
+    if (!fsSwipeRef.current.active) {
+      if (dx > 18 && dx > Math.abs(dy)) {
+        fsSwipeRef.current = null;
+        setFsDragY(0);
+        return;
+      }
+      if (dy > 14 && dy > dx * 1.25) {
+        fsSwipeRef.current.active = true;
+      }
+    }
+
+    if (fsSwipeRef.current.active && dy > 0) {
+      setFsDragY(Math.min(130, dy * 0.6));
+    }
+  };
+
+  const handleContainerTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const swipe = fsSwipeRef.current;
+    if (!swipe) return;
+    fsSwipeRef.current = null;
+    setFsDragY(0);
+    const endY = e.changedTouches[0]?.clientY ?? swipe.startY;
+    const dy = endY - swipe.startY;
+    if (swipe.active && dy >= 72) {
+      suppressNextClickUntilRef.current = Date.now() + 360;
+      void exitFullscreenMode();
+    }
+  };
+
+  const handleContainerTouchCancel = () => {
+    fsSwipeRef.current = null;
+    setFsDragY(0);
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1080,49 +1467,115 @@ export const VideoPlayer = memo(function VideoPlayer({
       return;
     }
     if (e.pointerType === "touch") return;
-    flashHud(isController ? 1800 : 1600);
+    flashHud(1800);
   };
 
   const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (isCinemaEmbed || mediaError || (autoplayBlocked && isPlaying)) {
       return;
     }
+    if (Date.now() < suppressNextClickUntilRef.current) {
+      return;
+    }
+    if ((e.target as HTMLElement | null)?.closest("button, input")) {
+      return;
+    }
 
-    const pointerType = e.detail === 0 ? "mouse" : lastPointerTypeRef.current;
+    const pointerType = e.detail === 0 ? "keyboard" : lastPointerTypeRef.current;
 
-    if (!isPlaying) {
-      if (isController && !isBuffering) {
-        onPlaybackChange(true);
-        hideHud();
+    if (!isController) {
+      if (isPlaying) {
+        flashHud(1800);
       }
       return;
     }
 
-    if (!isController) {
-      flashHud(1600);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+    const side: "left" | "center" | "right" =
+      pointerType === "keyboard"
+        ? "center"
+        : ratio <= 0.38
+          ? "left"
+          : ratio >= 0.62
+            ? "right"
+            : "center";
+
+    const runSingleTapAction = () => {
+      if (!isPlayingRef.current) {
+        if (!isBuffering) {
+          onPlaybackChangeRef.current(true);
+          hideHud();
+        }
+        return;
+      }
+
+      if (pointerType !== "touch") {
+        onPlaybackChangeRef.current(false);
+        flashHud(1800);
+        return;
+      }
+
+      if (!hudVisible) {
+        flashHud(1800);
+      } else {
+        hideHud();
+        onPlaybackChangeRef.current(false);
+      }
+    };
+
+    if (side === "center" || pointerType === "keyboard") {
+      lastStageTapRef.current = null;
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      runSingleTapAction();
       return;
     }
 
-    if (pointerType !== "touch") {
-      onPlaybackChange(!isPlaying);
-      flashHud(1200);
+    const now = Date.now();
+    const prevTap = lastStageTapRef.current;
+    if (prevTap && prevTap.side === side && now - prevTap.at <= 300) {
+      triggerDoubleTapSeek(side);
       return;
     }
 
-    if (!hudVisible) {
+    lastStageTapRef.current = { at: now, side };
+    if (singleTapTimerRef.current !== null) {
+      window.clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+
+    if (pointerType === "touch" && isPlayingRef.current && !hudVisible) {
+      // Immediately flash HUD on first touch without pausing so a second tap can still trigger ±10s
       flashHud(1800);
-    } else {
-      hideHud();
-      onPlaybackChange(false);
+      return;
     }
-  };
 
-  const safeDuration = duration > 0 ? duration : movie.durationSeconds;
+    singleTapTimerRef.current = window.setTimeout(() => {
+      singleTapTimerRef.current = null;
+      lastStageTapRef.current = null;
+      runSingleTapAction();
+    }, 240);
+  };
 
   return (
     <section
       aria-label="Movie player"
       ref={containerRef}
+      onTouchStart={handleContainerTouchStart}
+      onTouchMove={handleContainerTouchMove}
+      onTouchEnd={handleContainerTouchEnd}
+      onTouchCancel={handleContainerTouchCancel}
+      style={
+        isFullscreen && fsDragY > 0
+          ? {
+              transform: `translate3d(0, ${fsDragY}px, 0)`,
+              transition: "none",
+            }
+          : undefined
+      }
       className={cn(
         "overflow-hidden",
         isFullscreen
@@ -1145,7 +1598,10 @@ export const VideoPlayer = memo(function VideoPlayer({
         onClick={handleStageClick}
         className={cn(
           "relative w-full overflow-hidden bg-black",
-          !isCinemaEmbed && (isController ? "cursor-pointer" : "cursor-default"),
+          !isCinemaEmbed &&
+            (isController
+              ? "cursor-pointer touch-manipulation"
+              : "cursor-default touch-manipulation"),
           isFullscreen
             ? "flex-1 min-h-0 flex items-center justify-center bg-black"
             : "aspect-video max-h-[26dvh] xs:max-h-[28dvh] sm:max-h-[36dvh] md:max-h-[44dvh] lg:max-h-[60dvh]"
@@ -1173,7 +1629,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         ) : (
           <video
             ref={videoRef}
-            key={movie.streamUrl}
+            key={`${movie.streamUrl}-${retryKey}`}
             src={movie.streamUrl}
             playsInline
             preload="metadata"
@@ -1186,16 +1642,25 @@ export const VideoPlayer = memo(function VideoPlayer({
               if (Number.isFinite(target.duration) && target.duration > 0) {
                 onDurationChange(Math.floor(target.duration));
               }
-              target.volume = Math.max(0, Math.min(1, volume / 100));
-              target.muted = isMuted;
+              target.volume = Math.max(0, Math.min(1, localVolume / 100));
+              target.muted = isMuted || localVolume === 0;
               if (
                 latestTimeRef.current > 0.5 &&
                 Math.abs(target.currentTime - latestTimeRef.current) > 1.5
               ) {
                 target.currentTime = latestTimeRef.current;
               }
+              setSupportsPip(detectPipSupport(target));
               setMediaErrorState(null);
               setIsBuffering(false);
+              if (isPlayingRef.current && target.paused) {
+                const p = target.play();
+                if (p !== undefined) {
+                  p.then(() => setAutoplayBlocked(false)).catch(() =>
+                    setAutoplayBlocked(true)
+                  );
+                }
+              }
             }}
             onTimeUpdate={(e) => {
               if (!scrubberRef.current?.isScrubbing()) {
@@ -1208,7 +1673,10 @@ export const VideoPlayer = memo(function VideoPlayer({
               setAutoplayBlocked(false);
               setMediaErrorState(null);
             }}
-            onCanPlay={() => setIsBuffering(false)}
+            onCanPlay={(e) => {
+              setIsBuffering(false);
+              setSupportsPip(detectPipSupport(e.currentTarget));
+            }}
             onEnded={() => {
               hideHud();
               if (isController) onPlaybackChange(false);
@@ -1231,6 +1699,31 @@ export const VideoPlayer = memo(function VideoPlayer({
           />
         )}
 
+        {/* Frosted double-tap ±10s seek ripple */}
+        {!isCinemaEmbed && !mediaError && seekRipple && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-y-0 z-30 flex w-[38%] items-center justify-center",
+              seekRipple.side === "left" ? "left-0" : "right-0"
+            )}
+          >
+            <div
+              key={seekRipple.key}
+              className="animate-seek-ripple liquid-glass-slot flex h-16 w-16 flex-col items-center justify-center rounded-full text-white shadow-2xl sm:h-20 sm:w-20"
+            >
+              {seekRipple.side === "left" ? (
+                <RotateCcw className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+              ) : (
+                <RotateCw className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+              )}
+              <span className="mt-0.5 text-[11px] font-semibold tracking-tight sm:text-xs">
+                {seekRipple.side === "left" ? "-10s" : "+10s"}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Center state overlays & auto-hiding HUD (never block Cinema iframe so user can interact directly) */}
         {isCinemaEmbed ? null : mediaError ? (
           <div
@@ -1241,13 +1734,30 @@ export const VideoPlayer = memo(function VideoPlayer({
             <p className="mt-2 max-w-sm text-xs leading-relaxed text-white sm:text-sm">
               {mediaError}
             </p>
-            <button
-              type="button"
-              onClick={onOpenSourcePicker}
-              className="liquid-btn-primary liquid-press mt-3 inline-flex min-h-[38px] items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold"
-            >
-              Change Video Source
-            </button>
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRetryMedia}
+                className={cn(
+                  "liquid-press inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold",
+                  isController
+                    ? "liquid-glass-pill text-white hover:border-white/35"
+                    : "liquid-btn-primary"
+                )}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Retry Stream</span>
+              </button>
+              {isController && (
+                <button
+                  type="button"
+                  onClick={onOpenSourcePicker}
+                  className="liquid-btn-primary liquid-press inline-flex min-h-[38px] items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold"
+                >
+                  Change Video Source
+                </button>
+              )}
+            </div>
           </div>
         ) : autoplayBlocked && isPlaying ? (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/55 px-4">
@@ -1323,7 +1833,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                     }}
                     aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
                     className={cn(
-                      "liquid-glass-pill liquid-press flex h-7 w-7 items-center justify-center rounded-full text-white/90 hover:border-white/35 hover:text-white",
+                      "liquid-glass-pill liquid-press flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:border-white/35 hover:text-white",
                       hudVisible ? "pointer-events-auto" : "pointer-events-none"
                     )}
                   >
@@ -1364,7 +1874,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                     disabled={!hudVisible}
                     onClick={(e) => {
                       e.stopPropagation();
-                      flashHud(1600);
+                      flashHud(1800);
                       onOpenAdminPanel();
                     }}
                     className={cn(
@@ -1388,7 +1898,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       </div>
 
       {/* Sleek obsidian bottom control bar */}
-      <div className="border-t border-white/[0.08] bg-[rgba(10,14,24,0.88)] px-2 py-1 sm:px-4 sm:py-2">
+      <div className="relative border-t border-white/[0.08] bg-[rgba(10,14,24,0.88)] px-2 py-1 sm:px-4 sm:py-2">
         {isCinemaEmbed && isController && onSwitchCinemaProvider && (
           <div className="mb-1 flex flex-nowrap items-center justify-between gap-2 border-b border-white/[0.06] pb-1">
             <span className="inline-flex min-w-0 items-center gap-1 truncate text-[10px] font-medium text-white/70">
@@ -1451,7 +1961,7 @@ export const VideoPlayer = memo(function VideoPlayer({
 
         {isEmbedWave ? (
           <div className="flex flex-nowrap items-center justify-between gap-1.5 py-0.5 sm:gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-[11px] text-[#D4D4D8] sm:text-xs">
                 <span className="hidden text-[#A1A1AA] sm:inline">Playing: </span>
                 <span className="font-medium text-white">{movie.title}</span>
@@ -1465,7 +1975,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                 <button
                   type="button"
                   onClick={() => onSwitchCinemaProvider("cinesrc")}
-                  className="liquid-btn-primary liquid-press rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  className="liquid-btn-primary liquid-press inline-flex min-h-[34px] items-center rounded-full px-2.5 text-[11px] font-semibold"
                 >
                   Use CineSrc
                 </button>
@@ -1474,7 +1984,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                 <button
                   type="button"
                   onClick={onOpenSourcePicker}
-                  className="liquid-glass-pill liquid-press inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white/90 hover:text-white sm:px-2"
+                  className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center rounded-full px-3 text-[11px] font-semibold text-white/90 hover:text-white"
                 >
                   Sources
                 </button>
@@ -1483,23 +1993,23 @@ export const VideoPlayer = memo(function VideoPlayer({
                   <button
                     type="button"
                     onClick={onOpenAdminPanel}
-                    className="liquid-glass-pill liquid-press inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-[#D4D4D8] hover:text-white sm:px-2"
+                    className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[11px] font-medium text-[#D4D4D8] hover:text-white"
                   >
-                    <Crown className="h-2.5 w-2.5 text-amber-300" aria-hidden="true" />
+                    <Crown className="h-3 w-3 text-amber-300" aria-hidden="true" />
                     <span>Admin</span>
                   </button>
                 )
               )}
               <button
                 type="button"
-                onClick={handleToggleFullscreen}
+                onClick={() => void handleToggleFullscreen()}
                 aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-                className="liquid-press flex h-7 w-7 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-8 sm:w-8"
+                className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
               >
                 {isFullscreen ? (
-                  <Minimize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                  <Minimize2 className="h-4 w-4" aria-hidden="true" />
                 ) : (
-                  <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                  <Maximize2 className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
             </div>
@@ -1515,7 +2025,7 @@ export const VideoPlayer = memo(function VideoPlayer({
             />
 
             <div className="mt-0.5 flex flex-nowrap items-center justify-between gap-1 sm:mt-1 sm:gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1.5">
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1">
                 <button
                   type="button"
                   disabled={!isController}
@@ -1526,18 +2036,24 @@ export const VideoPlayer = memo(function VideoPlayer({
                     onPlaybackChange(!isPlaying);
                   }}
                   aria-label={isPlaying ? "Pause" : "Play"}
-                  title={isController ? (isPlaying ? "Pause for everyone" : "Play for everyone") : `Locked — ${controllerName || "Host"} controls playback`}
+                  title={
+                    isController
+                      ? isPlaying
+                        ? "Pause for everyone"
+                        : "Play for everyone"
+                      : `Locked — ${controllerName || "Host"} controls playback`
+                  }
                   className={cn(
-                    "liquid-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white sm:h-8 sm:w-8",
+                    "liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white sm:h-10 sm:w-10",
                     isController
                       ? "hover:bg-white/15"
                       : "cursor-not-allowed opacity-45"
                   )}
                 >
                   {isPlaying ? (
-                    <Pause className="h-3.5 w-3.5 fill-white sm:h-4 sm:w-4" aria-hidden="true" />
+                    <Pause className="h-4 w-4 fill-white" aria-hidden="true" />
                   ) : (
-                    <Play className="h-3.5 w-3.5 fill-white translate-x-[0.5px] sm:h-4 sm:w-4" aria-hidden="true" />
+                    <Play className="h-4 w-4 fill-white translate-x-[0.5px]" aria-hidden="true" />
                   )}
                 </button>
 
@@ -1548,23 +2064,46 @@ export const VideoPlayer = memo(function VideoPlayer({
                       onClick={() => onSeek(Math.max(0, latestTimeRef.current - 10))}
                       aria-label="Seek backward 10 seconds"
                       title="-10s"
-                      className="liquid-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-8 sm:w-8"
+                      className="liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => onSeek(latestTimeRef.current + 10)}
+                      onClick={() =>
+                        onSeek(
+                          safeDuration > 0
+                            ? Math.min(safeDuration, latestTimeRef.current + 10)
+                            : latestTimeRef.current + 10
+                        )
+                      }
                       aria-label="Seek forward 10 seconds"
                       title="+10s"
-                      className="liquid-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-8 sm:w-8"
+                      className="liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
                     >
-                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <RotateCw className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </>
                 )}
 
-                <p className="truncate pl-0.5 text-[11px] text-[#D4D4D8] sm:text-xs">
+                {!(isCinemaEmbed && isController && onSwitchCinemaProvider) && (
+                  <span
+                    aria-hidden="true"
+                    title={
+                      isVidSrc && !cinemaActive
+                        ? "Tap play inside player once to sync"
+                        : syncMode === "supabase"
+                          ? "Room sync active"
+                          : "Same-browser tab sync"
+                    }
+                    className={cn(
+                      "ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full sm:hidden",
+                      syncMode === "supabase" ? "bg-emerald-400" : "bg-sky-400"
+                    )}
+                  />
+                )}
+
+                <p className="min-w-0 flex-1 truncate pl-0.5 text-[11px] text-[#D4D4D8] sm:text-xs">
                   <span className="hidden text-[#A1A1AA] sm:inline">Playing: </span>
                   <span className="font-medium text-white">{movie.title}</span>
                 </p>
@@ -1580,7 +2119,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                           ? "Room sync active"
                           : "Same-browser tab sync"
                     }
-                    className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-zinc-300 xs:inline-flex"
+                    className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-300 sm:inline-flex"
                   >
                     <span
                       aria-hidden="true"
@@ -1602,7 +2141,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                   <button
                     type="button"
                     onClick={onOpenSourcePicker}
-                    className="liquid-glass-pill liquid-press inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white/90 hover:text-white sm:px-2"
+                    className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center rounded-full px-3 text-[11px] font-semibold text-white/90 hover:text-white"
                   >
                     Sources
                   </button>
@@ -1611,35 +2150,124 @@ export const VideoPlayer = memo(function VideoPlayer({
                     <button
                       type="button"
                       onClick={onOpenAdminPanel}
-                      className="liquid-glass-pill liquid-press inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-[#D4D4D8] hover:text-white sm:px-2"
+                      className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[11px] font-medium text-[#D4D4D8] hover:text-white"
                     >
-                      <Crown className="h-2.5 w-2.5 text-amber-300" aria-hidden="true" />
+                      <Crown className="h-3 w-3 text-amber-300" aria-hidden="true" />
                       <span>Admin</span>
                     </button>
                   )
                 )}
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  aria-label={isMuted ? "Unmute video audio" : "Mute video audio"}
-                  className="liquid-press flex h-7 w-7 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-8 sm:w-8"
-                >
-                  {isMuted ? (
-                    <VolumeX className="h-3.5 w-3.5 text-rose-300 sm:h-4 sm:w-4" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+
+                <div ref={volumeControlRef} className="relative flex shrink-0 items-center">
+                  {volumeOpen && !isCinemaEmbed && (
+                    <div
+                      role="group"
+                      aria-label="Local volume slider"
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="liquid-glass-elevated animate-popover-in absolute bottom-full right-0 z-40 mb-2 flex w-44 items-center gap-2.5 rounded-2xl px-3 py-2.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleMuteClick}
+                        aria-label={isMuted || localVolume === 0 ? "Unmute" : "Mute"}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/85 hover:bg-white/10"
+                      >
+                        {isMuted || localVolume === 0 ? (
+                          <VolumeX className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
+                        ) : (
+                          <Volume2 className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                        )}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        aria-label="Player volume"
+                        value={isMuted ? 0 : localVolume}
+                        onChange={(e) => handleLocalVolumeChange(Number(e.target.value))}
+                        className="wt-range w-full"
+                        style={{
+                          background: `linear-gradient(to right, #38BDF8 0%, #38BDF8 ${isMuted ? 0 : localVolume}%, rgba(255,255,255,0.22) ${isMuted ? 0 : localVolume}%, rgba(255,255,255,0.22) 100%)`,
+                          borderRadius: "9999px",
+                          height: "4px",
+                        }}
+                      />
+                      <span className="w-7 shrink-0 text-right font-mono text-[10px] text-[#D4D4D8]">
+                        {isMuted ? 0 : localVolume}
+                      </span>
+                    </div>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleMuteClick}
+                    aria-label={
+                      isMuted || localVolume === 0
+                        ? "Unmute video audio"
+                        : "Mute video audio"
+                    }
+                    className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
+                  >
+                    {isMuted || localVolume === 0 ? (
+                      <VolumeX className="h-4 w-4 text-rose-300" aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                  {!isCinemaEmbed && (
+                    <button
+                      type="button"
+                      onClick={() => setVolumeOpen((prev) => !prev)}
+                      aria-label="Adjust local volume"
+                      aria-expanded={volumeOpen}
+                      className={cn(
+                        "liquid-press flex h-9 w-5 items-center justify-center rounded-full text-[#A1A1AA] hover:bg-white/15 hover:text-white sm:h-10 sm:w-5",
+                        volumeOpen && "bg-white/12 text-white"
+                      )}
+                    >
+                      <ChevronUp
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-200",
+                          volumeOpen && "rotate-180"
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {!isCinemaEmbed && !isYouTube && supportsPip && (
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePip()}
+                    aria-label={
+                      isPipActive
+                        ? "Exit Picture-in-Picture"
+                        : "Enter Picture-in-Picture"
+                    }
+                    aria-pressed={isPipActive}
+                    title="Picture-in-Picture"
+                    className={cn(
+                      "liquid-press flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 sm:h-10 sm:w-10",
+                      isPipActive
+                        ? "bg-white/12 text-sky-300"
+                        : "text-[#D4D4D8] hover:text-white"
+                    )}
+                  >
+                    <PictureInPicture2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleToggleFullscreen}
+                  onClick={() => void handleToggleFullscreen()}
                   aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-                  className="liquid-press flex h-7 w-7 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-8 sm:w-8"
+                  className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
                 >
                   {isFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                    <Minimize2 className="h-4 w-4" aria-hidden="true" />
                   ) : (
-                    <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                    <Maximize2 className="h-4 w-4" aria-hidden="true" />
                   )}
                 </button>
               </div>

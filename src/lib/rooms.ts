@@ -1,3 +1,5 @@
+import type { DemoMovie } from "@/types";
+
 export interface WatchRoomRecord {
   roomCode: string;
   roomName: string;
@@ -36,6 +38,7 @@ export function mapDbWatchRoom(row: DbWatchRoomRow): WatchRoomRecord {
 export async function createRoomOnServer(params: {
   roomName?: string;
   movieId?: string;
+  initialMovie?: DemoMovie;
 }): Promise<{ room?: WatchRoomRecord; error?: string; status?: number }> {
   try {
     const res = await fetch("/api/rooms", {
@@ -44,7 +47,8 @@ export async function createRoomOnServer(params: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         roomName: params.roomName ?? "",
-        movieId: params.movieId ?? "big-buck-bunny",
+        movieId: params.movieId ?? params.initialMovie?.id ?? "big-buck-bunny",
+        initialMovie: params.initialMovie,
       }),
     });
 

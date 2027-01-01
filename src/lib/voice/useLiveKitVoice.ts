@@ -46,7 +46,7 @@ export function useLiveKitVoice({
   const roleRef = useRef<VoiceRole>("listener");
   const isMutedRef = useRef<boolean>(true);
   const connectedIdentityRef = useRef<string | null>(null);
-  const inFlightConnectRef = useRef<Promise<void> | null>(null);
+  const inFlightConnectRef = useRef<Promise<boolean> | null>(null);
   const userLeftRoomRef = useRef<boolean>(false);
   const intendedRoleRef = useRef<VoiceRole>("listener");
   const intendedSeatIndexRef = useRef<number | undefined>(undefined);
@@ -62,6 +62,12 @@ export function useLiveKitVoice({
     participantNameRef.current = participantName;
     noiseSuppressionRef.current = noiseSuppression;
   }, [roomCode, participantId, participantName, noiseSuppression]);
+
+  useEffect(() => {
+    if (adapterRef.current) {
+      void adapterRef.current.setNoiseSuppression?.(noiseSuppression);
+    }
+  }, [noiseSuppression]);
 
   const handleStatusChange = useCallback((next: VoiceConnectionStatus) => {
     statusRef.current = next;
@@ -113,7 +119,7 @@ export function useLiveKitVoice({
   }, []);
 
   const connectWithMode = useCallback(
-    async (mode: VoiceRole, seatIndex?: number) => {
+    async (mode: VoiceRole, seatIndex?: number): Promise<boolean> => {
       userLeftRoomRef.current = false;
       intendedRoleRef.current = mode;
       intendedSeatIndexRef.current = mode === "speaker" ? seatIndex : undefined;
@@ -137,12 +143,18 @@ export function useLiveKitVoice({
           },
           getCallbacks()
         )
+        .then(() =>
+          mode === "speaker"
+            ? statusRef.current === "connected" && roleRef.current === "speaker"
+            : statusRef.current === "connected"
+        )
+        .catch(() => false)
         .finally(() => {
           inFlightConnectRef.current = null;
         });
 
       inFlightConnectRef.current = task;
-      await task;
+      return task;
     },
     [getAdapter, getCallbacks]
   );
@@ -166,17 +178,20 @@ export function useLiveKitVoice({
   }, [connectWithMode]);
 
   const claimVoiceSeat = useCallback(
-    async (seatIndex?: number) => {
+    async (seatIndex?: number): Promise<boolean> => {
       userLeftRoomRef.current = false;
       intendedRoleRef.current = "speaker";
       intendedSeatIndexRef.current = seatIndex;
       const adapter = getAdapter();
       const targetKey = `${roomCodeRef.current}::${participantIdRef.current}`;
+      if (inFlightConnectRef.current) {
+        await inFlightConnectRef.current;
+      }
       if (
         statusRef.current === "connected" &&
         connectedIdentityRef.current === targetKey
       ) {
-        await adapter.setVoiceRole({
+        const updated = await adapter.setVoiceRole({
           roomCode: roomCodeRef.current,
           participantId: participantIdRef.current,
           participantName: participantNameRef.current,
@@ -184,9 +199,13 @@ export function useLiveKitVoice({
           mode: "speaker",
           seatIndex,
         });
-        return;
+        return (
+          updated &&
+          statusRef.current === "connected" &&
+          roleRef.current === "speaker"
+        );
       }
-      await connectWithMode("speaker", seatIndex);
+      return connectWithMode("speaker", seatIndex);
     },
     [connectWithMode, getAdapter]
   );
@@ -248,15 +267,15 @@ export function useLiveKitVoice({
     };
   }, [connectWithMode]);
 
-  const toggleMute = useCallback(async () => {
+  const toggleMute = useCallback(async (): Promise<boolean> => {
     if (
       !adapterRef.current ||
       statusRef.current !== "connected" ||
       roleRef.current !== "speaker"
     ) {
-      return;
+      return false;
     }
-    await adapterRef.current.setMicrophoneEnabled(isMutedRef.current);
+    return adapterRef.current.setMicrophoneEnabled(isMutedRef.current);
   }, []);
 
   const unlockAudio = useCallback(async () => {

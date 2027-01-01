@@ -41,11 +41,12 @@ export function Features() {
     if (cards.length === 0) return;
 
     const trackLeft = el.scrollLeft;
+    const baseLeft = cards[0].offsetLeft;
     let closestIdx = 0;
     let smallestDist = Number.POSITIVE_INFINITY;
 
     cards.forEach((card, idx) => {
-      const dist = Math.abs(card.offsetLeft - el.offsetLeft - trackLeft);
+      const dist = Math.abs(card.offsetLeft - baseLeft - trackLeft);
       if (dist < smallestDist) {
         smallestDist = dist;
         closestIdx = idx;
@@ -58,10 +59,11 @@ export function Features() {
   const scrollToCard = (index: number) => {
     const el = trackRef.current;
     if (!el) return;
+    const first = el.children[0] as HTMLElement | undefined;
     const target = el.children[index] as HTMLElement | undefined;
-    if (!target) return;
+    if (!first || !target) return;
     el.scrollTo({
-      left: Math.max(0, target.offsetLeft - el.offsetLeft),
+      left: Math.max(0, target.offsetLeft - first.offsetLeft),
       behavior: "smooth",
     });
     setActiveIndex(index);
@@ -70,11 +72,11 @@ export function Features() {
   return (
     <section
       aria-labelledby="features-heading"
-      className="overflow-x-clip border-t border-white/[0.08] px-4 py-10 sm:px-5 lg:px-6 sm:py-16"
+      className="w-full max-w-full overflow-x-clip border-t border-white/[0.08] px-4 py-10 sm:px-5 lg:px-6 sm:py-16"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto w-full min-w-0 max-w-6xl">
         <div className="flex items-end justify-between gap-3">
-          <div className="max-w-xl animate-fade-up">
+          <div className="min-w-0 max-w-xl animate-fade-up">
             <p className="text-xs font-semibold uppercase tracking-widest text-[#94A3B8]">
               Built for Movie Night
             </p>
@@ -92,37 +94,39 @@ export function Features() {
         </div>
 
         {/* Horizontally slidable snap carousel on mobile; 2/4-col grid on iPad & desktop */}
-        <div
-          ref={trackRef}
-          onScroll={handleTrackScroll}
-          aria-label="WatchTogether features"
-          className="no-scrollbar -mx-4 mt-6 flex snap-x snap-mandatory scroll-pl-4 gap-3.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mt-7 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:scroll-pl-0 sm:px-0 sm:pb-0 lg:grid-cols-4"
-        >
-          {FEATURES.map((feature, index) => {
-            const Icon = feature.icon;
-            return (
-              <article
-                key={feature.title}
-                style={{ animationDelay: `${index * 70}ms` }}
-                className="liquid-glass animate-fade-up group w-[82%] max-w-[310px] shrink-0 snap-start rounded-[24px] p-5 transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-white/[0.24] sm:w-auto sm:max-w-none"
-              >
-                <div className="liquid-glass-slot flex h-11 w-11 items-center justify-center rounded-2xl text-white transition-transform duration-300 group-hover:scale-105">
-                  <Icon className="h-5 w-5 text-sky-300/90" aria-hidden="true" />
-                </div>
-                <h3 className="mt-4 text-base font-semibold text-white">
-                  {feature.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
-                  {feature.description}
-                </p>
-              </article>
-            );
-          })}
+        <div className="mt-6 w-full min-w-0 max-w-full overflow-hidden sm:mt-7 sm:overflow-visible">
+          <div
+            ref={trackRef}
+            onScroll={handleTrackScroll}
+            aria-label="WatchTogether features"
+            className="no-scrollbar flex w-full min-w-0 max-w-full snap-x snap-mandatory gap-3.5 overflow-x-auto overscroll-x-contain pb-1 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0 lg:grid-cols-4"
+          >
+            {FEATURES.map((feature, index) => {
+              const Icon = feature.icon;
+              return (
+                <article
+                  key={feature.title}
+                  style={{ animationDelay: `${index * 70}ms` }}
+                  className="liquid-glass animate-fade-up group w-[84%] max-w-[300px] shrink-0 snap-start rounded-[24px] p-5 transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-white/[0.24] sm:w-auto sm:max-w-none"
+                >
+                  <div className="liquid-glass-slot flex h-11 w-11 items-center justify-center rounded-2xl text-white transition-transform duration-300 group-hover:scale-105">
+                    <Icon className="h-5 w-5 text-sky-300/90" aria-hidden="true" />
+                  </div>
+                  <h3 className="mt-4 text-base font-semibold text-white">
+                    {feature.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
+                    {feature.description}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
         </div>
 
         {/* Mobile slide indicator pills */}
         <div
-          className="mt-4 flex items-center justify-center gap-1.5 sm:hidden"
+          className="mt-2 flex items-center justify-center gap-0.5 sm:hidden"
           aria-label="Feature slide controls"
         >
           {FEATURES.map((feature, idx) => {
@@ -134,12 +138,17 @@ export function Features() {
                 onClick={() => scrollToCard(idx)}
                 aria-label={`Show ${feature.title}`}
                 aria-pressed={active}
-                className={`liquid-press h-1.5 rounded-full transition-all duration-300 ${
-                  active
-                    ? "w-6 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.65)]"
-                    : "w-1.5 bg-white/25 hover:bg-white/45"
-                }`}
-              />
+                className="liquid-press flex min-h-[44px] min-w-[28px] items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    active
+                      ? "w-6 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.65)]"
+                      : "w-1.5 bg-white/25 hover:bg-white/45"
+                  }`}
+                />
+              </button>
             );
           })}
         </div>
