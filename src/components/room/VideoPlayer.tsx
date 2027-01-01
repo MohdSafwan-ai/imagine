@@ -1898,7 +1898,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       </div>
 
       {/* Sleek obsidian bottom control bar */}
-      <div className="relative border-t border-white/[0.08] bg-[rgba(10,14,24,0.88)] px-2 py-1 sm:px-4 sm:py-2">
+      <div className="@container/player relative border-t border-white/[0.08] bg-[rgba(10,14,24,0.88)] px-2 py-1.5 @[520px]/player:px-4 @[520px]/player:py-2">
         {isCinemaEmbed && isController && onSwitchCinemaProvider && (
           <div className="mb-1 flex flex-nowrap items-center justify-between gap-2 border-b border-white/[0.06] pb-1">
             <span className="inline-flex min-w-0 items-center gap-1 truncate text-[10px] font-medium text-white/70">
@@ -1943,7 +1943,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                           : `Switch server to ${srv.label} (synced)`
                     }
                     className={cn(
-                      "liquid-press rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition-colors sm:px-2",
+                      "liquid-press rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition-colors @[520px]/player:px-2",
                       active
                         ? "bg-white text-[#07090F]"
                         : disabled
@@ -1960,10 +1960,10 @@ export const VideoPlayer = memo(function VideoPlayer({
         )}
 
         {isEmbedWave ? (
-          <div className="flex flex-nowrap items-center justify-between gap-1.5 py-0.5 sm:gap-2">
+          <div className="flex flex-nowrap items-center justify-between gap-1.5 py-0.5 @[520px]/player:gap-2">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[11px] text-[#D4D4D8] sm:text-xs">
-                <span className="hidden text-[#A1A1AA] sm:inline">Playing: </span>
+              <p className="truncate text-[11px] text-[#D4D4D8] @[520px]/player:text-xs">
+                <span className="hidden text-[#A1A1AA] @[520px]/player:inline">Playing: </span>
                 <span className="font-medium text-white">{movie.title}</span>
               </p>
               <p className="truncate text-[10px] text-amber-300/90">
@@ -1984,7 +1984,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                 <button
                   type="button"
                   onClick={onOpenSourcePicker}
-                  className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center rounded-full px-3 text-[11px] font-semibold text-white/90 hover:text-white"
+                  className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center rounded-full px-2.5 text-[11px] font-semibold text-white/90 hover:text-white @[520px]/player:px-3"
                 >
                   Sources
                 </button>
@@ -1993,7 +1993,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                   <button
                     type="button"
                     onClick={onOpenAdminPanel}
-                    className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[11px] font-medium text-[#D4D4D8] hover:text-white"
+                    className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-[#D4D4D8] hover:text-white @[520px]/player:px-3"
                   >
                     <Crown className="h-3 w-3 text-amber-300" aria-hidden="true" />
                     <span>Admin</span>
@@ -2004,7 +2004,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                 type="button"
                 onClick={() => void handleToggleFullscreen()}
                 aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-                className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
+                className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white @[520px]/player:h-10 @[520px]/player:w-10"
               >
                 {isFullscreen ? (
                   <Minimize2 className="h-4 w-4" aria-hidden="true" />
@@ -2024,8 +2024,8 @@ export const VideoPlayer = memo(function VideoPlayer({
               scrubberRef={scrubberRef}
             />
 
-            <div className="mt-0.5 flex flex-nowrap items-center justify-between gap-1 sm:mt-1 sm:gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1">
+            <div className="mt-0.5 flex flex-nowrap items-center justify-between gap-1 @[520px]/player:mt-1 @[520px]/player:gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 @[520px]/player:gap-1">
                 <button
                   type="button"
                   disabled={!isController}
@@ -2044,7 +2044,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                       : `Locked — ${controllerName || "Host"} controls playback`
                   }
                   className={cn(
-                    "liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white sm:h-10 sm:w-10",
+                    "liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white @[520px]/player:h-10 @[520px]/player:w-10",
                     isController
                       ? "hover:bg-white/15"
                       : "cursor-not-allowed opacity-45"
@@ -2064,7 +2064,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                       onClick={() => onSeek(Math.max(0, latestTimeRef.current - 10))}
                       aria-label="Seek backward 10 seconds"
                       title="-10s"
-                      className="liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
+                      className="liquid-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white @[360px]/player:h-9 @[360px]/player:w-9 @[520px]/player:h-10 @[520px]/player:w-10"
                     >
                       <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -2079,7 +2079,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                       }
                       aria-label="Seek forward 10 seconds"
                       title="+10s"
-                      className="liquid-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
+                      className="liquid-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white @[360px]/player:h-9 @[360px]/player:w-9 @[520px]/player:h-10 @[520px]/player:w-10"
                     >
                       <RotateCw className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -2097,19 +2097,19 @@ export const VideoPlayer = memo(function VideoPlayer({
                           : "Same-browser tab sync"
                     }
                     className={cn(
-                      "ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full sm:hidden",
+                      "ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full @[520px]/player:hidden",
                       syncMode === "supabase" ? "bg-emerald-400" : "bg-sky-400"
                     )}
                   />
                 )}
 
-                <p className="min-w-0 flex-1 truncate pl-0.5 text-[11px] text-[#D4D4D8] sm:text-xs">
-                  <span className="hidden text-[#A1A1AA] sm:inline">Playing: </span>
+                <p className="min-w-0 flex-1 truncate pl-0.5 text-[11px] text-[#D4D4D8] @[520px]/player:text-xs">
+                  <span className="hidden text-[#A1A1AA] @[520px]/player:inline">Playing: </span>
                   <span className="font-medium text-white">{movie.title}</span>
                 </p>
               </div>
 
-              <div className="flex shrink-0 flex-nowrap items-center gap-0.5 sm:gap-1">
+              <div className="flex shrink-0 flex-nowrap items-center gap-0.5 @[520px]/player:gap-1">
                 {!(isCinemaEmbed && isController && onSwitchCinemaProvider) && (
                   <span
                     title={
@@ -2119,7 +2119,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                           ? "Room sync active"
                           : "Same-browser tab sync"
                     }
-                    className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-300 sm:inline-flex"
+                    className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-300 @[520px]/player:inline-flex"
                   >
                     <span
                       aria-hidden="true"
@@ -2141,7 +2141,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                   <button
                     type="button"
                     onClick={onOpenSourcePicker}
-                    className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center rounded-full px-3 text-[11px] font-semibold text-white/90 hover:text-white"
+                    className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center rounded-full px-2.5 text-[11px] font-semibold text-white/90 hover:text-white @[520px]/player:px-3"
                   >
                     Sources
                   </button>
@@ -2150,7 +2150,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                     <button
                       type="button"
                       onClick={onOpenAdminPanel}
-                      className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[11px] font-medium text-[#D4D4D8] hover:text-white"
+                      className="liquid-glass-pill liquid-press inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-[#D4D4D8] hover:text-white @[520px]/player:px-3"
                     >
                       <Crown className="h-3 w-3 text-amber-300" aria-hidden="true" />
                       <span>Admin</span>
@@ -2206,7 +2206,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                         ? "Unmute video audio"
                         : "Mute video audio"
                     }
-                    className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
+                    className="liquid-press flex h-8 w-8 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white @[360px]/player:h-9 @[360px]/player:w-9 @[520px]/player:h-10 @[520px]/player:w-10"
                   >
                     {isMuted || localVolume === 0 ? (
                       <VolumeX className="h-4 w-4 text-rose-300" aria-hidden="true" />
@@ -2221,7 +2221,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                       aria-label="Adjust local volume"
                       aria-expanded={volumeOpen}
                       className={cn(
-                        "liquid-press flex h-9 w-5 items-center justify-center rounded-full text-[#A1A1AA] hover:bg-white/15 hover:text-white sm:h-10 sm:w-5",
+                        "liquid-press hidden h-9 w-5 items-center justify-center rounded-full text-[#A1A1AA] hover:bg-white/15 hover:text-white @[360px]/player:flex @[520px]/player:h-10 @[520px]/player:w-5",
                         volumeOpen && "bg-white/12 text-white"
                       )}
                     >
@@ -2248,7 +2248,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                     aria-pressed={isPipActive}
                     title="Picture-in-Picture"
                     className={cn(
-                      "liquid-press flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 sm:h-10 sm:w-10",
+                      "liquid-press hidden h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 @[380px]/player:flex @[520px]/player:h-10 @[520px]/player:w-10",
                       isPipActive
                         ? "bg-white/12 text-sky-300"
                         : "text-[#D4D4D8] hover:text-white"
@@ -2262,7 +2262,7 @@ export const VideoPlayer = memo(function VideoPlayer({
                   type="button"
                   onClick={() => void handleToggleFullscreen()}
                   aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-                  className="liquid-press flex h-9 w-9 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white sm:h-10 sm:w-10"
+                  className="liquid-press flex h-8 w-8 items-center justify-center rounded-full text-[#D4D4D8] hover:bg-white/15 hover:text-white @[360px]/player:h-9 @[360px]/player:w-9 @[520px]/player:h-10 @[520px]/player:w-10"
                 >
                   {isFullscreen ? (
                     <Minimize2 className="h-4 w-4" aria-hidden="true" />
