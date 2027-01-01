@@ -13,6 +13,7 @@ import {
   Mic,
   MicOff,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   Users,
 } from "lucide-react";
@@ -157,6 +158,8 @@ interface SettingsPanelProps {
   onToggleLowLatencyAudio: () => void;
   syncMode: SyncTransportMode;
   voiceStatus: VoiceConnectionStatus;
+  isStandalone?: boolean;
+  onOpenAppMode?: () => void;
 }
 
 export function SettingsPanel({
@@ -177,6 +180,8 @@ export function SettingsPanel({
   onToggleLowLatencyAudio,
   syncMode,
   voiceStatus,
+  isStandalone = false,
+  onOpenAppMode,
 }: SettingsPanelProps) {
   const identity = useSyncExternalStore(
     subscribeTabIdentity,
@@ -398,6 +403,35 @@ export function SettingsPanel({
               )}
             >
               {isHostMode ? "Admin" : "Take Control"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenAppMode?.()}
+            disabled={!onOpenAppMode}
+            className="liquid-glass-well liquid-press flex w-full min-h-[56px] items-center justify-between gap-3 rounded-2xl p-3.5 text-left disabled:opacity-60"
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-medium text-white">
+                <Smartphone className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+                <span>Fullscreen App Mode</span>
+              </p>
+              <p className="text-xs text-[#A1A1AA]">
+                {isStandalone
+                  ? "Installed with browser bars hidden"
+                  : "Hide browser address & bottom bars"}
+              </p>
+            </div>
+            <span
+              className={cn(
+                "shrink-0 rounded-full px-3.5 py-1 text-xs font-semibold transition-colors",
+                isStandalone
+                  ? "border border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
+                  : "liquid-btn-primary"
+              )}
+            >
+              {isStandalone ? "Installed" : "Remove Bars"}
             </span>
           </button>
         </div>

@@ -12,6 +12,7 @@ import {
   User,
   Radio,
   Loader2,
+  Maximize2,
 } from "lucide-react";
 import { DEMO_MOVIES } from "@/lib/demo-data";
 import {
@@ -20,14 +21,17 @@ import {
   subscribeTabIdentity,
 } from "@/lib/identity";
 import { createRoomOnServer, lookupActiveRoomOnServer } from "@/lib/rooms";
+import { usePwaStatus } from "@/lib/pwa";
 import { isValidRoomCode, normalizeRoomCodeInput } from "@/lib/utils";
 import { AccountLoginModal } from "@/components/auth/AccountLoginModal";
+import { AppFullscreenPrompt } from "@/components/pwa/AppFullscreenPrompt";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 
 type ActiveModal = "create" | "join" | null;
 
 export function Hero() {
   const router = useRouter();
+  const pwa = usePwaStatus();
   const identity = useSyncExternalStore(
     subscribeTabIdentity,
     getTabIdentitySnapshot,
@@ -37,6 +41,8 @@ export function Hero() {
   const [modal, setModal] = useState<ActiveModal>(null);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [fullscreenPromptOpen, setFullscreenPromptOpen] = useState(false);
+  const [fullscreenBannerDismissed, setFullscreenBannerDismissed] = useState(false);
 
   const [roomName, setRoomName] = useState("");
   const [selectedMovieId, setSelectedMovieId] = useState(DEMO_MOVIES[0].id);
@@ -271,6 +277,37 @@ export function Hero() {
             Join Room
           </button>
         </div>
+
+        {/* Slim Fullscreen App / Zero-Browser-Bars Banner Pill */}
+        {!pwa.isStandalone && !fullscreenBannerDismissed && (
+          <div className="liquid-glass-well mt-3 flex items-center justify-between gap-2 rounded-2xl border border-white/[0.1] px-3 py-2 sm:rounded-full sm:px-4">
+            <button
+              type="button"
+              onClick={() => setFullscreenPromptOpen(true)}
+              className="liquid-press group flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left text-xs leading-snug text-[#A1A1AA] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <Maximize2
+                className="h-3.5 w-3.5 shrink-0 text-sky-300 transition-transform group-hover:scale-110"
+                aria-hidden="true"
+              />
+              <span className="min-w-0">
+                Want zero browser bars?{" "}
+                <span className="font-semibold text-white group-hover:text-sky-200">
+                  Use Imaginé as a Fullscreen App →
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFullscreenBannerDismissed(true)}
+              aria-label="Dismiss fullscreen app tip"
+              className="liquid-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Email + Password Auth Modal when user interacts while signed out */}
@@ -286,6 +323,11 @@ export function Hero() {
           setPendingAction(null);
           nextAction?.();
         }}
+      />
+
+      <AppFullscreenPrompt
+        isOpen={fullscreenPromptOpen}
+        onClose={() => setFullscreenPromptOpen(false)}
       />
 
       {/* Create Room Liquid Glass Sheet / Modal */}

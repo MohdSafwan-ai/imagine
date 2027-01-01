@@ -50,11 +50,13 @@ import { RoomChat } from "@/components/room/RoomChat";
 import { RoomActionDock } from "@/components/room/RoomActionDock";
 import { MediaSourceModal } from "@/components/room/MediaSourceModal";
 import { AccountLoginModal } from "@/components/auth/AccountLoginModal";
+import { AppFullscreenPrompt } from "@/components/pwa/AppFullscreenPrompt";
 import {
   MorePanel,
   ParticipantsPanel,
   SettingsPanel,
 } from "@/components/room/RoomSecondaryViews";
+import { toggleDocumentFullscreen, usePwaStatus } from "@/lib/pwa";
 import { cn } from "@/lib/utils";
 
 interface WatchRoomShellProps {
@@ -120,9 +122,12 @@ export function WatchRoomShell({
   const [leaveModalOpen, setLeaveModalOpen] = useState<boolean>(false);
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const [accountModalMode, setAccountModalMode] = useState<"switch" | "edit">("switch");
+  const [appPromptOpen, setAppPromptOpen] = useState<boolean>(false);
   const [quality, setQuality] = useState<string>("1080p");
   const [lowLatencyAudio, setLowLatencyAudio] = useState<boolean>(true);
   const [vidsrcReady, setVidsrcReady] = useState<boolean>(false);
+
+  const pwa = usePwaStatus();
 
   const activeBlobUrlRef = useRef<string | null>(null);
   const playerControlRef = useRef<VideoPlayerHandle | null>(null);
@@ -797,6 +802,15 @@ export function WatchRoomShell({
     void unlockAudio();
   }, [unlockAudio]);
 
+  const handleOpenAppMode = useCallback(() => {
+    setDrawerOpen(false);
+    setAppPromptOpen(true);
+  }, []);
+
+  const handleToggleDocFullscreen = useCallback(() => {
+    void toggleDocumentFullscreen();
+  }, []);
+
   const handleChangeDisplayName = (newName: string) => {
     updateTabIdentityName(newName);
   };
@@ -831,7 +845,7 @@ export function WatchRoomShell({
       {/* Static compositor-cheap radial-gradient backdrop behind obsidian liquid glass surfaces */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0"
+        className="pointer-events-none fixed inset-0 z-0"
         style={{
           backgroundImage: [
             "radial-gradient(560px circle at 10% 6%, rgba(56, 189, 248, 0.1), transparent 68%)",
@@ -847,14 +861,20 @@ export function WatchRoomShell({
         participants={mergedParticipants}
         isHostMode={isController}
         syncMode={syncMode}
+        isStandalone={pwa.isStandalone}
+        isDocFullscreen={pwa.isDocFullscreen}
+        canDocFullscreen={pwa.platform !== "ios-safari" && pwa.platform !== "ios-other"}
         onToggleHostMode={handleToggleHostMode}
         onClearChat={handleClearChat}
         onOpenMenuDrawer={handleOpenMenuDrawer}
         onOpenAccountModal={handleOpenAccountModal}
         onRequestLeave={handleRequestLeave}
+        onOpenAppMode={handleOpenAppMode}
+        onToggleDocFullscreen={handleToggleDocFullscreen}
       />
 
-      <main className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col px-2.5 pb-2 pt-1 sm:px-4 md:px-5 lg:px-6 sm:pb-3 sm:pt-2">
+      <div className="relative flex flex-1 min-h-0 flex-col px-safe">
+        <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col px-2.5 pb-2 pt-1 sm:px-4 md:px-5 lg:px-6 sm:pb-3 sm:pt-2">
         <div className="flex flex-1 min-h-0 flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-4 xl:gap-6">
           {/* Pinned theater block: Video + Voice seats stay fixed in view and never get cut off when scrolling messages */}
           <div className="min-w-0 shrink-0 space-y-2.5 lg:col-span-8 lg:flex lg:min-h-0 lg:flex-col lg:justify-start lg:overflow-y-auto no-scrollbar">
@@ -912,7 +932,8 @@ export function WatchRoomShell({
             />
           </div>
         </div>
-      </main>
+        </main>
+      </div>
 
       {/* Bottom Action Dock (Speaker, Mic, Chat+Stickers, Video Queue, 4-square Menu) */}
       <RoomActionDock
@@ -958,7 +979,7 @@ export function WatchRoomShell({
             if (e.target === e.currentTarget) setDrawerOpen(false);
           }}
         >
-          <div className="liquid-glass-elevated animate-sheet-in w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-t-[28px] p-5 pb-8 sm:rounded-[28px] sm:p-6">
+          <div className="liquid-glass-elevated animate-sheet-in w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-t-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom,0px))] sm:rounded-[28px] sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-base font-semibold text-white">Room Menu</h2>
               <button
@@ -1087,6 +1108,8 @@ export function WatchRoomShell({
                   onToggleLowLatencyAudio={() => setLowLatencyAudio((prev) => !prev)}
                   syncMode={syncMode}
                   voiceStatus={voice.status}
+                  isStandalone={pwa.isStandalone}
+                  onOpenAppMode={handleOpenAppMode}
                 />
               )}
             </div>
@@ -1102,6 +1125,11 @@ export function WatchRoomShell({
         onSelectMovie={handleSelectMovie}
       />
 
+      <AppFullscreenPrompt
+        isOpen={appPromptOpen}
+        onClose={() => setAppPromptOpen(false)}
+      />
+
       {/* Leave Room Confirmation Modal */}
       {leaveModalOpen && (
         <div
@@ -1113,7 +1141,7 @@ export function WatchRoomShell({
             if (e.target === e.currentTarget) setLeaveModalOpen(false);
           }}
         >
-          <div className="liquid-glass-elevated animate-sheet-in w-full max-w-sm rounded-t-[28px] p-5 pb-8 sm:rounded-[28px] sm:p-6">
+          <div className="liquid-glass-elevated animate-sheet-in w-full max-w-sm rounded-t-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom,0px))] sm:rounded-[28px] sm:p-6">
             <h2 id="leave-room-title" className="text-lg font-semibold text-white">
               Leave Watch Room?
             </h2>

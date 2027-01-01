@@ -7,9 +7,12 @@ import {
   ChevronLeft,
   Crown,
   LogOut,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   Plus,
   Share2,
+  Smartphone,
   Trash2,
   UserCheck,
 } from "lucide-react";
@@ -26,11 +29,16 @@ interface RoomHeaderProps {
   participants: Participant[];
   isHostMode: boolean;
   syncMode: SyncTransportMode;
+  isStandalone?: boolean;
+  isDocFullscreen?: boolean;
+  canDocFullscreen?: boolean;
   onToggleHostMode: () => void;
   onClearChat: () => void;
   onOpenMenuDrawer: () => void;
   onOpenAccountModal: () => void;
   onRequestLeave: () => void;
+  onOpenAppMode?: () => void;
+  onToggleDocFullscreen?: () => void;
 }
 
 export const RoomHeader = memo(function RoomHeader({
@@ -40,11 +48,16 @@ export const RoomHeader = memo(function RoomHeader({
   participants,
   isHostMode,
   syncMode,
+  isStandalone = false,
+  isDocFullscreen = false,
+  canDocFullscreen = true,
   onToggleHostMode,
   onClearChat,
   onOpenMenuDrawer,
   onOpenAccountModal,
   onRequestLeave,
+  onOpenAppMode,
+  onToggleDocFullscreen,
 }: RoomHeaderProps) {
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -212,7 +225,7 @@ export const RoomHeader = memo(function RoomHeader({
             {menuOpen && (
               <div
                 role="menu"
-                className="liquid-glass-elevated animate-popover-in absolute right-0 mt-2 w-56 origin-top-right rounded-[22px] p-1.5"
+                className="liquid-glass-elevated animate-popover-in absolute right-0 mt-2 w-64 origin-top-right rounded-[22px] p-1.5"
               >
                 <button
                   type="button"
@@ -220,7 +233,7 @@ export const RoomHeader = memo(function RoomHeader({
                   onClick={handleCopyInvite}
                   className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
                 >
-                  <Share2 className="h-4 w-4 text-zinc-300" aria-hidden="true" />
+                  <Share2 className="h-4 w-4 shrink-0 text-zinc-300" aria-hidden="true" />
                   Copy invite link
                 </button>
                 {!isHostMode && (
@@ -233,7 +246,7 @@ export const RoomHeader = memo(function RoomHeader({
                     }}
                     className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
                   >
-                    <Crown className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                    <Crown className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
                     Take Video Control
                   </button>
                 )}
@@ -246,7 +259,7 @@ export const RoomHeader = memo(function RoomHeader({
                   }}
                   className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
                 >
-                  <UserCheck className="h-4 w-4 text-sky-300" aria-hidden="true" />
+                  <UserCheck className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
                   Switch Account / Profile
                 </button>
                 <button
@@ -258,9 +271,41 @@ export const RoomHeader = memo(function RoomHeader({
                   }}
                   className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
                 >
-                  <MoreHorizontal className="h-4 w-4 text-[#A1A1AA]" aria-hidden="true" />
+                  <MoreHorizontal className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
                   Admin Panel &amp; Settings
                 </button>
+                {!isStandalone && onOpenAppMode && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenAppMode();
+                    }}
+                    className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
+                  >
+                    <Smartphone className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+                    <span>Hide Browser Bars (App Mode)</span>
+                  </button>
+                )}
+                {canDocFullscreen && onToggleDocFullscreen && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onToggleDocFullscreen();
+                    }}
+                    className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
+                  >
+                    {isDocFullscreen ? (
+                      <Minimize2 className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="h-4 w-4 shrink-0 text-zinc-300" aria-hidden="true" />
+                    )}
+                    <span>{isDocFullscreen ? "Exit Fullscreen" : "Fullscreen Browser"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -270,7 +315,7 @@ export const RoomHeader = memo(function RoomHeader({
                   }}
                   className="liquid-press flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white hover:bg-white/[0.08]"
                 >
-                  <Trash2 className="h-4 w-4 text-[#A1A1AA]" aria-hidden="true" />
+                  <Trash2 className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
                   Clear chat
                 </button>
                 <div className="my-1 border-t border-white/[0.08]" />

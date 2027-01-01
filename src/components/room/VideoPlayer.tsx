@@ -3,12 +3,7 @@
 import { memo, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import {
   AlertCircle,
-  Clapperboard,
-  CloudUpload,
   Crown,
-  Film,
-  FolderOpen,
-  Link2,
   Loader2,
   Lock,
   Maximize2,
@@ -389,6 +384,8 @@ export const VideoPlayer = memo(function VideoPlayer({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [hudVisible, setHudVisible] = useState(false);
+  const [prevIsPlaying, setPrevIsPlaying] = useState(isPlaying);
   const [cinemaStartedMovieId, setCinemaStartedMovieId] = useState<string | null>(
     null
   );
@@ -397,6 +394,52 @@ export const VideoPlayer = memo(function VideoPlayer({
     message: string;
   } | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+
+  const hudTimerRef = useRef<number | null>(null);
+  const lastPointerTypeRef = useRef<string>("mouse");
+
+  if (prevIsPlaying !== isPlaying) {
+    setPrevIsPlaying(isPlaying);
+    if (!isPlaying) {
+      setHudVisible(false);
+    }
+  }
+
+  const clearHudTimer = useCallback(() => {
+    if (hudTimerRef.current !== null) {
+      window.clearTimeout(hudTimerRef.current);
+      hudTimerRef.current = null;
+    }
+  }, []);
+
+  const hideHud = useCallback(() => {
+    clearHudTimer();
+    setHudVisible(false);
+  }, [clearHudTimer]);
+
+  const flashHud = useCallback(
+    (durationMs = 1800) => {
+      clearHudTimer();
+      setHudVisible(true);
+      hudTimerRef.current = window.setTimeout(() => {
+        setHudVisible(false);
+        hudTimerRef.current = null;
+      }, durationMs);
+    },
+    [clearHudTimer]
+  );
+
+  useEffect(() => {
+    if (!isPlaying) {
+      clearHudTimer();
+    }
+  }, [isPlaying, clearHudTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearHudTimer();
+    };
+  }, [clearHudTimer]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -955,6 +998,23 @@ export const VideoPlayer = memo(function VideoPlayer({
     };
   }, [isSyncedCinema, isYouTube, movie.id, postCinemaCommand]);
 
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        typeof document !== "undefined" &&
+        !document.fullscreenElement
+      ) {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFullscreen]);
+
   const handleTapToWatch = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -979,8 +1039,20 @@ export const VideoPlayer = memo(function VideoPlayer({
     }
   };
   const handleToggleFullscreen = async () => {
+    if (
+      isFullscreen &&
+      typeof document !== "undefined" &&
+      !document.fullscreenElement
+    ) {
+      setIsFullscreen(false);
+      return;
+    }
     const target = containerRef.current;
     if (!target) return;
+    if (typeof target.requestFullscreen !== "function") {
+      setIsFullscreen((prev) => !prev);
+      return;
+    }
     try {
       if (!document.fullscreenElement) {
         await target.requestFullscreen();
@@ -992,6 +1064,59 @@ export const VideoPlayer = memo(function VideoPlayer({
     }
   };
 
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isCinemaEmbed) return;
+    lastPointerTypeRef.current = e.pointerType || "mouse";
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (
+      isCinemaEmbed ||
+      !isPlaying ||
+      mediaError ||
+      isBuffering ||
+      (autoplayBlocked && isPlaying)
+    ) {
+      return;
+    }
+    if (e.pointerType === "touch") return;
+    flashHud(isController ? 1800 : 1600);
+  };
+
+  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isCinemaEmbed || mediaError || (autoplayBlocked && isPlaying)) {
+      return;
+    }
+
+    const pointerType = e.detail === 0 ? "mouse" : lastPointerTypeRef.current;
+
+    if (!isPlaying) {
+      if (isController && !isBuffering) {
+        onPlaybackChange(true);
+        hideHud();
+      }
+      return;
+    }
+
+    if (!isController) {
+      flashHud(1600);
+      return;
+    }
+
+    if (pointerType !== "touch") {
+      onPlaybackChange(!isPlaying);
+      flashHud(1200);
+      return;
+    }
+
+    if (!hudVisible) {
+      flashHud(1800);
+    } else {
+      hideHud();
+      onPlaybackChange(false);
+    }
+  };
+
   const safeDuration = duration > 0 ? duration : movie.durationSeconds;
 
   return (
@@ -999,8 +1124,10 @@ export const VideoPlayer = memo(function VideoPlayer({
       aria-label="Movie player"
       ref={containerRef}
       className={cn(
-        "liquid-glass relative overflow-hidden rounded-[22px] transition-colors duration-300",
-        isFullscreen && "flex h-full w-full flex-col justify-between rounded-none border-0"
+        "overflow-hidden",
+        isFullscreen
+          ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col justify-between rounded-none border-0 bg-black pt-safe pb-safe px-safe"
+          : "liquid-glass relative rounded-[22px] transition-colors duration-300"
       )}
     >
       {/* Top specular highlight across video glass frame */}
@@ -1013,10 +1140,14 @@ export const VideoPlayer = memo(function VideoPlayer({
 
       {/* Video Stage */}
       <div
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onClick={handleStageClick}
         className={cn(
           "relative w-full overflow-hidden bg-black",
+          !isCinemaEmbed && (isController ? "cursor-pointer" : "cursor-default"),
           isFullscreen
-            ? "flex-1"
+            ? "flex-1 min-h-0 flex items-center justify-center bg-black"
             : "aspect-video max-h-[26dvh] xs:max-h-[28dvh] sm:max-h-[36dvh] md:max-h-[44dvh] lg:max-h-[60dvh]"
         )}
       >
@@ -1032,20 +1163,12 @@ export const VideoPlayer = memo(function VideoPlayer({
             isReady={cinemaActive}
           />
         ) : isYouTube ? (
-          <div className="h-full w-full">
+          <div className="h-full w-full pointer-events-none">
             <div
               id={`yt-${ytElementId}`}
               ref={ytHostRef}
               className="h-full w-full pointer-events-none"
             />
-            {isController && (
-              <button
-                type="button"
-                aria-label={isPlaying ? "Pause video" : "Play video"}
-                onClick={() => onPlaybackChange(!isPlaying)}
-                className="absolute inset-0 z-10 cursor-pointer bg-transparent"
-              />
-            )}
           </div>
         ) : (
           <video
@@ -1087,9 +1210,11 @@ export const VideoPlayer = memo(function VideoPlayer({
             }}
             onCanPlay={() => setIsBuffering(false)}
             onEnded={() => {
+              hideHud();
               if (isController) onPlaybackChange(false);
             }}
             onError={() => {
+              hideHud();
               setIsBuffering(false);
               if (isController) onPlaybackChange(false);
               setMediaErrorState({
@@ -1102,102 +1227,16 @@ export const VideoPlayer = memo(function VideoPlayer({
                       : "Unable to play this video source in the current browser.",
               });
             }}
-            onClick={() => {
-              if (!mediaError && isController) onPlaybackChange(!isPlaying);
-            }}
-            className={cn(
-              "h-full w-full object-contain bg-black",
-              isController ? "cursor-pointer" : "cursor-default"
-            )}
+            className="h-full w-full bg-black object-contain"
           />
         )}
 
-        {/* Top overlay pills matching reference: Source + SYNCED (hidden on mobile < sm for Cinema embeds so iframe stays unobstructed) */}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-x-0 top-0 z-20 items-center justify-between gap-2 p-2.5 sm:p-3",
-            isCinemaEmbed ? "hidden sm:flex" : "flex"
-          )}
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isCinemaEmbed ? (
-              <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white">
-                <Clapperboard className="h-3 w-3 text-purple-300" aria-hidden="true" />
-                {cinemaProvider === "cinesrc"
-                  ? "CineSrc"
-                  : cinemaProvider === "embedwave"
-                    ? "EmbedWave"
-                    : "VidSrc"}
-              </span>
-            ) : isYouTube ? (
-              <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white">
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-3.5 w-5 items-center justify-center rounded bg-red-600"
-                >
-                  <Play className="h-2 w-2 fill-white text-white translate-x-[0.5px]" />
-                </span>
-                YouTube
-              </span>
-            ) : (
-              <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white">
-                {movie.sourceType === "local" ? (
-                  <FolderOpen className="h-3 w-3 text-zinc-300" aria-hidden="true" />
-                ) : movie.sourceType === "upload" ? (
-                  <CloudUpload className="h-3 w-3 text-sky-400" aria-hidden="true" />
-                ) : movie.sourceType === "url" ? (
-                  <Link2 className="h-3 w-3 text-zinc-300" aria-hidden="true" />
-                ) : (
-                  <Film className="h-3 w-3 text-zinc-300" aria-hidden="true" />
-                )}
-                {movie.sourceType === "local"
-                  ? "Local File"
-                  : movie.sourceType === "upload"
-                    ? "Shared Video"
-                    : movie.sourceType === "url"
-                      ? "Direct URL"
-                      : "Cinema"}
-              </span>
-            )}
-
-            <span className="liquid-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide text-[#E4E4E7]">
-              <Radio
-                className={cn(
-                  "h-3 w-3",
-                  syncMode === "supabase" ? "text-emerald-400" : "text-sky-400"
-                )}
-                aria-hidden="true"
-              />
-              {syncMode === "supabase" ? "SYNCED" : "TAB SYNC"}
-            </span>
-
-            {isVidSrc && !cinemaActive && (
-              <span className="liquid-glass-pill hidden rounded-full px-2.5 py-1 text-[10px] font-medium text-sky-200 xs:inline-flex">
-                Tap ▶ once to sync
-              </span>
-            )}
-
-            {isController ? (
-              <span className="liquid-glass-pill hidden items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-amber-200 sm:inline-flex">
-                <Crown className="h-2.5 w-2.5 text-amber-300" aria-hidden="true" />
-                Admin Control
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenAdminPanel}
-                className="liquid-glass-pill pointer-events-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-white/30"
-              >
-                <Lock className="h-2.5 w-2.5 text-zinc-400" aria-hidden="true" />
-                <span>Synced • {controllerName || "Host"}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Center state overlays (never block Cinema iframe so user can interact directly) */}
+        {/* Center state overlays & auto-hiding HUD (never block Cinema iframe so user can interact directly) */}
         {isCinemaEmbed ? null : mediaError ? (
-          <div className="animate-backdrop-in absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#07090F]/92 px-4 text-center">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-backdrop-in absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#07090F]/92 px-4 text-center"
+          >
             <AlertCircle className="h-7 w-7 text-rose-400" aria-hidden="true" />
             <p className="mt-2 max-w-sm text-xs leading-relaxed text-white sm:text-sm">
               {mediaError}
@@ -1214,7 +1253,10 @@ export const VideoPlayer = memo(function VideoPlayer({
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/55 px-4">
             <button
               type="button"
-              onClick={handleTapToWatch}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleTapToWatch();
+              }}
               className="liquid-btn-primary liquid-press pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold hover:scale-[1.03] sm:text-sm"
             >
               <Play className="h-4 w-4 fill-[#07090F]" aria-hidden="true" />
@@ -1232,7 +1274,11 @@ export const VideoPlayer = memo(function VideoPlayer({
             {isController ? (
               <button
                 type="button"
-                onClick={() => onPlaybackChange(true)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPlaybackChange(true);
+                  hideHud();
+                }}
                 aria-label="Play video"
                 className="liquid-glass-slot liquid-press pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full text-white hover:scale-105 hover:border-white/35"
               >
@@ -1245,7 +1291,100 @@ export const VideoPlayer = memo(function VideoPlayer({
               </span>
             )}
           </div>
-        ) : null}
+        ) : (
+          <div
+            aria-hidden={!hudVisible}
+            className={cn(
+              "pointer-events-none absolute inset-0 z-20 transition-opacity duration-300",
+              hudVisible ? "opacity-100" : "opacity-0"
+            )}
+          >
+            {isController ? (
+              <>
+                <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5 sm:right-3 sm:top-3">
+                  <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white/90">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full",
+                        syncMode === "supabase" ? "bg-emerald-400" : "bg-sky-400"
+                      )}
+                    />
+                    {syncMode === "supabase" ? "SYNCED" : "TAB SYNC"}
+                  </span>
+                  <button
+                    type="button"
+                    tabIndex={hudVisible ? 0 : -1}
+                    disabled={!hudVisible}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleToggleFullscreen();
+                      flashHud(1800);
+                    }}
+                    aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                    className={cn(
+                      "liquid-glass-pill liquid-press flex h-7 w-7 items-center justify-center rounded-full text-white/90 hover:border-white/35 hover:text-white",
+                      hudVisible ? "pointer-events-auto" : "pointer-events-none"
+                    )}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex h-full w-full items-center justify-center bg-black/20">
+                  <button
+                    type="button"
+                    tabIndex={hudVisible ? 0 : -1}
+                    disabled={!hudVisible}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      hideHud();
+                      onPlaybackChange(false);
+                    }}
+                    aria-label="Pause video"
+                    className={cn(
+                      "liquid-glass-slot liquid-press flex h-14 w-14 items-center justify-center rounded-full text-white hover:scale-105 hover:border-white/35",
+                      hudVisible ? "pointer-events-auto" : "pointer-events-none"
+                    )}
+                  >
+                    <Pause className="h-5 w-5 fill-white" aria-hidden="true" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex h-full w-full items-end justify-center pb-3 sm:pb-4">
+                {onOpenAdminPanel ? (
+                  <button
+                    type="button"
+                    tabIndex={hudVisible ? 0 : -1}
+                    disabled={!hudVisible}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      flashHud(1600);
+                      onOpenAdminPanel();
+                    }}
+                    className={cn(
+                      "liquid-glass-pill liquid-press inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-zinc-100 hover:border-white/30",
+                      hudVisible ? "pointer-events-auto" : "pointer-events-none"
+                    )}
+                  >
+                    <Lock className="h-3 w-3 text-zinc-300" aria-hidden="true" />
+                    <span>Synced • {controllerName || "Host"}</span>
+                  </button>
+                ) : (
+                  <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-zinc-100">
+                    <Lock className="h-3 w-3 text-zinc-300" aria-hidden="true" />
+                    <span>Synced • {controllerName || "Host"}</span>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Sleek obsidian bottom control bar */}
@@ -1380,7 +1519,12 @@ export const VideoPlayer = memo(function VideoPlayer({
                 <button
                   type="button"
                   disabled={!isController}
-                  onClick={() => onPlaybackChange(!isPlaying)}
+                  onClick={() => {
+                    if (isPlaying) {
+                      hideHud();
+                    }
+                    onPlaybackChange(!isPlaying);
+                  }}
                   aria-label={isPlaying ? "Pause" : "Play"}
                   title={isController ? (isPlaying ? "Pause for everyone" : "Play for everyone") : `Locked — ${controllerName || "Host"} controls playback`}
                   className={cn(
@@ -1427,6 +1571,33 @@ export const VideoPlayer = memo(function VideoPlayer({
               </div>
 
               <div className="flex shrink-0 flex-nowrap items-center gap-0.5 sm:gap-1">
+                {!(isCinemaEmbed && isController && onSwitchCinemaProvider) && (
+                  <span
+                    title={
+                      isVidSrc && !cinemaActive
+                        ? "Tap play inside player once to sync"
+                        : syncMode === "supabase"
+                          ? "Room sync active"
+                          : "Same-browser tab sync"
+                    }
+                    className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-zinc-300 xs:inline-flex"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full",
+                        syncMode === "supabase" ? "bg-emerald-400" : "bg-sky-400"
+                      )}
+                    />
+                    <span>
+                      {isVidSrc && !cinemaActive
+                        ? "TAP ▶"
+                        : syncMode === "supabase"
+                          ? "SYNCED"
+                          : "TAB SYNC"}
+                    </span>
+                  </span>
+                )}
                 {isController ? (
                   <button
                     type="button"

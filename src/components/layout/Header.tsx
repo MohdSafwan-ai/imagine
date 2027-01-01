@@ -1,19 +1,23 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Camera, User } from "lucide-react";
+import { Camera, Maximize2, User } from "lucide-react";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { UserAvatar } from "@/components/layout/UserAvatar";
 import { AccountLoginModal } from "@/components/auth/AccountLoginModal";
+import { AppFullscreenPrompt } from "@/components/pwa/AppFullscreenPrompt";
 import {
   getTabIdentityServerSnapshot,
   getTabIdentitySnapshot,
   subscribeTabIdentity,
 } from "@/lib/identity";
 import { syncAuthSession } from "@/lib/profiles";
+import { usePwaStatus } from "@/lib/pwa";
 
 export function Header() {
   const [loginOpen, setLoginOpen] = useState(false);
+  const [fullscreenPromptOpen, setFullscreenPromptOpen] = useState(false);
+  const pwa = usePwaStatus();
   const identity = useSyncExternalStore(
     subscribeTabIdentity,
     getTabIdentitySnapshot,
@@ -39,16 +43,29 @@ export function Header() {
   return (
     <>
       <header className="sticky top-0 z-30 w-full border-b border-white/[0.1] liquid-glass-bar pt-safe px-safe">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:h-16 md:px-5 lg:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 xs:px-4 sm:h-16 md:px-5 lg:px-6">
           <BrandLogo />
 
-          <nav aria-label="Primary" className="flex items-center gap-2 shrink-0">
+          <nav aria-label="Primary" className="flex min-w-0 items-center gap-1.5 xs:gap-2 shrink-0">
+            {!pwa.isStandalone && (
+              <button
+                type="button"
+                onClick={() => setFullscreenPromptOpen(true)}
+                title="Fullscreen App (No Browser Bars)"
+                aria-label="Open Fullscreen App setup"
+                className="liquid-glass-pill liquid-press inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 sm:min-h-[40px] sm:px-3.5 sm:text-sm"
+              >
+                <Maximize2 className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+                <span className="hidden sm:inline whitespace-nowrap">Full App</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setLoginOpen(true)}
               title={isSignedIn ? "Manage account & DP" : "Sign in or create account"}
               aria-label={isSignedIn ? `${identity.name} — Manage account` : "Sign In"}
-              className="liquid-glass-pill liquid-press inline-flex min-h-[38px] items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 sm:min-h-[40px] sm:px-4 sm:text-sm"
+              className="liquid-glass-pill liquid-press inline-flex min-h-[38px] items-center gap-1.5 xs:gap-2 rounded-full px-2.5 xs:px-3.5 py-1.5 text-xs font-semibold text-white hover:border-white/30 sm:min-h-[40px] sm:px-4 sm:text-sm"
             >
               {isSignedIn ? (
                 <>
@@ -59,7 +76,7 @@ export function Header() {
                     alt={identity.name}
                     className="h-6 w-6 text-[9px] ring-1 ring-white/25"
                   />
-                  <span className="max-w-[110px] truncate sm:max-w-[160px]">
+                  <span className="max-w-[72px] truncate xs:max-w-[110px] sm:max-w-[160px]">
                     {identity.name}
                   </span>
                   <Camera
@@ -69,8 +86,8 @@ export function Header() {
                 </>
               ) : (
                 <>
-                  <User className="h-4 w-4 text-sky-300" aria-hidden="true" />
-                  <span>Sign In</span>
+                  <User className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+                  <span className="whitespace-nowrap">Sign In</span>
                 </>
               )}
             </button>
@@ -82,6 +99,11 @@ export function Header() {
         isOpen={loginOpen}
         identity={identity}
         onClose={() => setLoginOpen(false)}
+      />
+
+      <AppFullscreenPrompt
+        isOpen={fullscreenPromptOpen}
+        onClose={() => setFullscreenPromptOpen(false)}
       />
     </>
   );
