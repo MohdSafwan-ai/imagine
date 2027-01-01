@@ -1580,7 +1580,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         "overflow-hidden",
         isFullscreen
           ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col justify-between rounded-none border-0 bg-black pt-safe pb-safe px-safe"
-          : "liquid-glass relative rounded-[22px] transition-colors duration-300"
+          : "liquid-glass relative w-full rounded-[22px] transition-colors duration-300"
       )}
     >
       {/* Top specular highlight across video glass frame */}
@@ -1604,7 +1604,7 @@ export const VideoPlayer = memo(function VideoPlayer({
               : "cursor-default touch-manipulation"),
           isFullscreen
             ? "flex-1 min-h-0 flex items-center justify-center bg-black"
-            : "aspect-video max-h-[26dvh] xs:max-h-[28dvh] sm:max-h-[36dvh] md:max-h-[44dvh] lg:max-h-[60dvh]"
+            : "aspect-video max-h-[26dvh] xs:max-h-[29dvh] sm:max-h-[36dvh] md:max-h-[min(48dvh,calc(100dvh-345px))] lg:max-h-[min(52dvh,calc(100dvh-355px))]"
         )}
       >
         {isCinemaEmbed ? (

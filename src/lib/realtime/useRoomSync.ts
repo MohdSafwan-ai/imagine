@@ -72,6 +72,7 @@ interface DbRoomMessageRow {
   avatar_color: string;
   text: string;
   sticker_url?: string | null;
+  image_url?: string | null;
   display_time: string;
   is_host: boolean;
   is_system: boolean;
@@ -144,6 +145,7 @@ function mapDbRowToChatMessage(row: DbRoomMessageRow): ChatMessage {
     avatarColor: row.avatar_color,
     text: row.text,
     stickerUrl: row.sticker_url || undefined,
+    imageUrl: row.image_url || undefined,
     timestamp: row.display_time || "Now",
     isHost: row.is_host,
     isSystem: row.is_system,
@@ -321,7 +323,7 @@ export function useRoomSync({
         const { data, error } = await supabase
           .from("room_messages")
           .select(
-            "id,room_code,sender_id,sender_name,sender_initials,avatar_color,text,sticker_url,display_time,is_host,is_system,created_at"
+            "id,room_code,sender_id,sender_name,sender_initials,avatar_color,text,sticker_url,image_url,display_time,is_host,is_system,created_at"
           )
           .eq("room_code", roomCode)
           .order("created_at", { ascending: true })
@@ -851,8 +853,9 @@ export function useRoomSync({
               sender_name: message.senderName,
               sender_initials: message.senderInitials,
               avatar_color: message.avatarColor,
-              text: message.text,
+              text: message.text || "📷 Photo",
               sticker_url: message.stickerUrl ?? null,
+              image_url: message.imageUrl ?? null,
               display_time: message.timestamp,
               is_host: Boolean(message.isHost),
               is_system: Boolean(message.isSystem),

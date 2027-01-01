@@ -11,6 +11,7 @@ import {
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Headphones, Tv, X } from "lucide-react";
+import { PHOTO_MESSAGE_FALLBACK_TEXT } from "@/lib/chat-media";
 import { createDemoRoom, DEMO_MOVIES } from "@/lib/demo-data";
 import {
   computeInitials,
@@ -21,6 +22,7 @@ import {
   signOutIdentity,
   subscribeTabIdentity,
   updateTabIdentityName,
+  type LocalIdentity,
 } from "@/lib/identity";
 import { syncAuthSession } from "@/lib/profiles";
 import { endRoomOnServer } from "@/lib/rooms";
@@ -107,6 +109,29 @@ interface SeatSelection {
 
 function canonicalId(id: string): string {
   return id.startsWith("acct_") ? id.split(":")[0] : id;
+}
+
+/** Build a local outbound ChatMessage stamped with the active tab identity. */
+function createLocalChatMessage(
+  idPrefix: string,
+  sender: Pick<LocalIdentity, "id" | "name" | "initials" | "avatarColor">,
+  isHost: boolean,
+  content: Pick<ChatMessage, "text" | "stickerUrl" | "imageUrl">
+): ChatMessage {
+  const formattedTime = new Date().toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return {
+    id: `${idPrefix}-${sender.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    senderId: sender.id,
+    senderName: sender.name,
+    senderInitials: sender.initials,
+    avatarColor: sender.avatarColor,
+    timestamp: formattedTime,
+    isHost,
+    ...content,
+  };
 }
 
 export function WatchRoomShell({
@@ -794,23 +819,12 @@ export function WatchRoomShell({
 
   const handleSendMessage = useCallback(
     (text: string) => {
-      const now = new Date();
-      const formattedTime = now.toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-      });
-      const currentIdentity = identityRef.current;
-
-      const newMessage: ChatMessage = {
-        id: `msg-${currentIdentity.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        senderId: currentIdentity.id,
-        senderName: currentIdentity.name,
-        senderInitials: currentIdentity.initials,
-        avatarColor: currentIdentity.avatarColor,
-        text,
-        timestamp: formattedTime,
-        isHost: isHostModeRef.current,
-      };
+      const newMessage = createLocalChatMessage(
+        "msg",
+        identityRef.current,
+        isHostModeRef.current,
+        { text }
+      );
       setMessages((prev) => [...prev, newMessage]);
       broadcastChat(newMessage);
     },
@@ -819,24 +833,32 @@ export function WatchRoomShell({
 
   const handleSendSticker = useCallback(
     (stickerUrl: string, label: string) => {
-      const now = new Date();
-      const formattedTime = now.toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-      });
-      const currentIdentity = identityRef.current;
+      const newMessage = createLocalChatMessage(
+        "stkmsg",
+        identityRef.current,
+        isHostModeRef.current,
+        {
+          text: (label || "Sticker").slice(0, 60),
+          stickerUrl,
+        }
+      );
+      setMessages((prev) => [...prev, newMessage]);
+      broadcastChat(newMessage);
+    },
+    [broadcastChat]
+  );
 
-      const newMessage: ChatMessage = {
-        id: `stkmsg-${currentIdentity.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        senderId: currentIdentity.id,
-        senderName: currentIdentity.name,
-        senderInitials: currentIdentity.initials,
-        avatarColor: currentIdentity.avatarColor,
-        text: (label || "Sticker").slice(0, 60),
-        stickerUrl,
-        timestamp: formattedTime,
-        isHost: isHostModeRef.current,
-      };
+  const handleSendPhoto = useCallback(
+    (imageUrl: string, caption: string) => {
+      const newMessage = createLocalChatMessage(
+        "imgmsg",
+        identityRef.current,
+        isHostModeRef.current,
+        {
+          text: caption.trim().slice(0, 240) || PHOTO_MESSAGE_FALLBACK_TEXT,
+          imageUrl,
+        }
+      );
       setMessages((prev) => [...prev, newMessage]);
       broadcastChat(newMessage);
     },
@@ -1036,7 +1058,7 @@ export function WatchRoomShell({
     sessionChecked && !isSignedIn && !dismissedAuthPrompt;
 
   const compactVoiceForTyping =
-    isMobileViewport && (isChatFocused || isKeyboardOpen);
+    (isMobileViewport && isChatFocused) || isKeyboardOpen;
 
   return (
     <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-[#07090F] text-white">
@@ -1073,11 +1095,11 @@ export function WatchRoomShell({
         onToggleDocFullscreen={handleToggleDocFullscreen}
       />
 
-      {/* Single Semantic <main> supporting single-column mobile & 2-column iPad Split Theater (768px+) */}
+      {/* Single Semantic <main>: full-width vertical theater stack (Video -> Seats -> Chat) */}
       <main className="min-h-0 flex-1 overflow-hidden px-safe">
-        <div className="mx-auto flex h-full w-full max-w-[1440px] min-h-0 flex-col gap-2 px-2 pb-1.5 pt-1 sm:px-4 sm:pb-2.5 sm:pt-2 md:flex-row md:gap-4 md:px-5 lg:gap-5 lg:px-6">
-          {/* Left column: Video Player + Voice Lounge */}
-          <div className="flex min-w-0 shrink-0 flex-col gap-2 md:min-h-0 md:flex-[1.35] md:shrink md:gap-3 md:overflow-y-auto no-scrollbar lg:flex-[1.6]">
+        <div className="mx-auto flex h-full w-full max-w-[1280px] min-h-0 flex-col gap-2 px-2 pb-1.5 pt-1 sm:gap-2.5 sm:px-4 sm:pb-2 sm:pt-2 md:gap-3 md:px-5 lg:px-6">
+          {/* Top Stage: Full-width Video Player */}
+          <div className="shrink-0 w-full">
             <VideoPlayer
               movie={currentMovie}
               isPlaying={isPlaying}
@@ -1102,7 +1124,10 @@ export function WatchRoomShell({
               onOpenSourcePicker={handleOpenSourcePicker}
               onOpenAdminPanel={handleOpenAdminPanel}
             />
+          </div>
 
+          {/* Sitting Seats (Voice Lounge) right below the video */}
+          <div className="shrink-0 w-full">
             <VoiceChat
               participants={mergedParticipants}
               voiceStatus={voice.status}
@@ -1121,8 +1146,8 @@ export function WatchRoomShell({
             />
           </div>
 
-          {/* Right column: Live Chat (mobile scrollable below voice; md+ glass split panel) */}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col md:rounded-[24px] md:border md:border-white/[0.14] md:bg-[linear-gradient(155deg,rgba(255,255,255,0.085)_0%,rgba(22,28,44,0.68)_44%,rgba(10,14,24,0.82)_100%)] md:p-3.5 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.04),0_18px_46px_rgba(0,0,0,0.55)] md:backdrop-blur-[10px] md:backdrop-saturate-[145%] lg:max-w-[440px]">
+          {/* Message Box right below sitting seats with independent scrolling */}
+          <div className="flex min-h-[116px] min-w-0 flex-1 flex-col rounded-[20px] border border-white/[0.1] bg-[rgba(12,16,28,0.48)] px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] sm:px-4 sm:py-2.5">
             <RoomChat
               messages={messages}
               reactions={reactions}
@@ -1135,6 +1160,7 @@ export function WatchRoomShell({
 
       {/* Bottom Action Dock (Speaker, Mic, Chat+Stickers, Video Queue, 4-square Menu) */}
       <RoomActionDock
+        roomCode={initialRoom.code}
         identity={identity}
         isVideoMuted={isPlayerMuted}
         voiceStatus={voice.status}
@@ -1146,6 +1172,7 @@ export function WatchRoomShell({
         onMicAction={handleMicAction}
         onSendMessage={handleSendMessage}
         onSendSticker={handleSendSticker}
+        onSendPhoto={handleSendPhoto}
         onSendReaction={handleSendReaction}
         onOpenMoviePicker={handleOpenSourcePicker}
         onLockedMoviePicker={handleOpenAdminPanel}

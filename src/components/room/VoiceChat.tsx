@@ -38,6 +38,8 @@ interface VoiceChatProps {
 }
 
 const TOTAL_SEATS = 12;
+const SEAT_CIRCLE_SIZE_CLASS =
+  "h-10 w-10 xs:h-11 xs:w-11 sm:h-11 sm:w-11 md:h-10 md:w-10 lg:h-11 lg:w-11";
 
 export const VoiceChat = memo(function VoiceChat({
   participants,
@@ -131,13 +133,24 @@ export const VoiceChat = memo(function VoiceChat({
     const selfMuted = isMuted ?? occupant.isMuted;
     const colIndex = idx % 6;
     const isBottomRow = !compactTile && idx >= 6;
-    const horizontalMenuAlign = compactTile
-      ? "left-0"
-      : colIndex === 0
+    const mobileHorizontalAlign =
+      colIndex === 0
         ? "left-0"
         : colIndex === 5
           ? "right-0"
           : "left-1/2 -translate-x-1/2";
+    const desktopHorizontalAlign =
+      idx === 0
+        ? "md:left-0 md:right-auto md:translate-x-0"
+        : idx >= 10
+          ? "md:right-0 md:left-auto md:translate-x-0"
+          : "md:left-1/2 md:right-auto md:-translate-x-1/2";
+    const horizontalMenuAlign = compactTile
+      ? "left-0"
+      : `${mobileHorizontalAlign} ${desktopHorizontalAlign}`;
+    const verticalMenuAlign = isBottomRow
+      ? "bottom-full mb-1.5 md:bottom-auto md:top-full md:mt-1 md:mb-0"
+      : "top-full mt-1";
 
     return (
       <div
@@ -184,7 +197,7 @@ export const VoiceChat = memo(function VoiceChat({
               "relative flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
               compactTile
                 ? "h-9 w-9"
-                : "h-10 w-10 xs:h-11 xs:w-11 sm:h-12 sm:w-12",
+                : SEAT_CIRCLE_SIZE_CLASS,
               occupant.isSelf ? "liquid-press cursor-pointer" : "cursor-default",
               isActivelySpeaking
                 ? occupant.isSelf
@@ -263,7 +276,7 @@ export const VoiceChat = memo(function VoiceChat({
             className={cn(
               "liquid-glass-elevated animate-popover-in absolute z-50 min-w-[152px] rounded-2xl p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.75)]",
               horizontalMenuAlign,
-              isBottomRow ? "bottom-full mb-1.5" : "top-full mt-1"
+              verticalMenuAlign
             )}
           >
             {onToggleMute && (
@@ -458,14 +471,14 @@ export const VoiceChat = memo(function VoiceChat({
           </div>
         )
       ) : (
-        /* 12-slot Circular Liquid Glass Voice Seat Grid (6x2) */
-        <div className="grid grid-cols-6 gap-x-1.5 gap-y-1.5 sm:gap-x-2.5 sm:gap-y-2">
+        /* 12-slot Circular Liquid Glass Voice Seat Grid (6x2 mobile, 12x1 cinema row on md+) */
+        <div className="grid grid-cols-6 gap-x-1.5 gap-y-1.5 sm:gap-x-2.5 sm:gap-y-2 md:grid-cols-12 md:gap-x-1.5 md:gap-y-1">
           {seats.map((occupant, idx) => {
             if (!occupant) {
               return (
                 <div
                   key={`seat-${idx}`}
-                  className="flex flex-col items-center text-center"
+                  className="flex min-w-0 flex-col items-center text-center"
                 >
                   <button
                     type="button"
@@ -481,7 +494,8 @@ export const VoiceChat = memo(function VoiceChat({
                         : `Tap to take voice seat ${idx + 1}`
                     }
                     className={cn(
-                      "liquid-glass-slot liquid-press flex h-10 w-10 xs:h-11 xs:w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
+                      "liquid-glass-slot liquid-press flex items-center justify-center rounded-full text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
+                      SEAT_CIRCLE_SIZE_CLASS,
                       !userIsSeated && !isConnecting
                         ? "hover:scale-105 hover:border-white/35 hover:text-white/90"
                         : "cursor-default opacity-75"

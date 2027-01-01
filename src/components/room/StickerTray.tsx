@@ -307,30 +307,35 @@ export function StickerTray({
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[#A1A1AA]">
-                <span className="min-w-0 truncate">
-                  Private Vault: <strong className="text-white">{identity.name}</strong>
-                </span>
-                <label
-                  className={cn(
-                    "liquid-glass-pill liquid-press inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white focus-within:ring-2 focus-within:ring-sky-400/70",
-                    uploading ? "cursor-wait opacity-75" : "cursor-pointer hover:border-white/35"
-                  )}
-                >
-                  {uploading ? (
-                    <Loader2 className="h-3 w-3 animate-spin text-sky-400" aria-hidden="true" />
-                  ) : (
-                    <ImagePlus className="h-3 w-3 text-sky-300" aria-hidden="true" />
-                  )}
-                  <span>{uploading ? "Uploading..." : "Add from Gallery"}</span>
-                  <input
-                    type="file"
-                    accept="image/png,image/webp,image/jpeg,image/gif,image/*"
-                    disabled={uploading}
-                    onChange={handleGalleryUpload}
-                    className="sr-only"
-                  />
-                </label>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#A1A1AA]">
+                  <span className="min-w-0 truncate">
+                    Private Vault: <strong className="text-white">{identity.name}</strong>
+                  </span>
+                  <label
+                    className={cn(
+                      "liquid-glass-pill liquid-press inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white focus-within:ring-2 focus-within:ring-sky-400/70",
+                      uploading ? "cursor-wait opacity-75" : "cursor-pointer hover:border-white/35"
+                    )}
+                  >
+                    {uploading ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-sky-400" aria-hidden="true" />
+                    ) : (
+                      <ImagePlus className="h-3 w-3 text-sky-300" aria-hidden="true" />
+                    )}
+                    <span>{uploading ? "Uploading..." : "Add from Gallery"}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/webp,image/jpeg,image/gif,image/*"
+                      disabled={uploading}
+                      onChange={handleGalleryUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <p className="text-[10px] leading-snug text-[#A1A1AA]/90">
+                  Or use the Photo icon in Message bar to share gallery photos with captions.
+                </p>
               </div>
 
               <div>

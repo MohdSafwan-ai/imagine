@@ -65,6 +65,7 @@ export interface ChatMessage {
   avatarColor: string;
   text: string;
   stickerUrl?: string;
+  imageUrl?: string;
   timestamp: string;
   isHost?: boolean;
   isSystem?: boolean;
