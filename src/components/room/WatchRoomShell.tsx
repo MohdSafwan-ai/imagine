@@ -1147,7 +1147,7 @@ export function WatchRoomShell({
           </div>
 
           {/* Message Box right below sitting seats with independent scrolling */}
-          <div className="flex min-h-[116px] min-w-0 flex-1 flex-col rounded-[20px] border border-white/[0.1] bg-[rgba(12,16,28,0.48)] px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] sm:px-4 sm:py-2.5">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-[20px] border border-white/[0.1] bg-[rgba(12,16,28,0.48)] px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] sm:px-4 sm:py-2.5">
             <RoomChat
               messages={messages}
               reactions={reactions}

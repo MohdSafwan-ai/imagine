@@ -1604,7 +1604,7 @@ export const VideoPlayer = memo(function VideoPlayer({
               : "cursor-default touch-manipulation"),
           isFullscreen
             ? "flex-1 min-h-0 flex items-center justify-center bg-black"
-            : "aspect-video max-h-[26dvh] xs:max-h-[29dvh] sm:max-h-[36dvh] md:max-h-[min(48dvh,calc(100dvh-345px))] lg:max-h-[min(52dvh,calc(100dvh-355px))]"
+            : "aspect-video max-h-[26dvh] xs:max-h-[29dvh] sm:max-h-[36dvh] md:max-h-[min(48dvh,calc(100dvh-465px))] lg:max-h-[min(52dvh,calc(100dvh-465px))]"
         )}
       >
         {isCinemaEmbed ? (
