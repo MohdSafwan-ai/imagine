@@ -1,4 +1,4 @@
-name: Build Signed Android APK
+name: Build Native Android APK (com.imagine.app)
 
 on:
   push:
@@ -6,8 +6,6 @@ on:
       - main
     paths:
       - "android/**"
-      - "www/**"
-      - "capacitor.config.ts"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
@@ -15,36 +13,26 @@ permissions:
   contents: write
 
 jobs:
-  build-android-apk:
-    name: Build Release APK (com.imagine.app)
+  build-native-android-apk:
+    name: Build Native Kotlin APK (com.imagine.app)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "21"
+          cache: "gradle"
 
-      - name: Accept Android SDK Licenses
+      - name: Accept Android SDK Licenses & Prepare SDK 37
         run: |
           SDK_MANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name "sdkmanager" | sort -V | tail -n 1)
           yes | "$SDK_MANAGER" --licenses > /dev/null || true
           "$SDK_MANAGER" "platform-tools" "platforms;android-37" || "$SDK_MANAGER" "platform-tools"
-
-      - name: Install Node dependencies & sync Capacitor Android
-        run: |
-          npm ci --legacy-peer-deps
-          npx cap sync android
 
       - name: Decode Release Keystore (if configured)
         id: keystore
@@ -54,13 +42,11 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/imagine-release.jks"
             echo "path=$RUNNER_TEMP/imagine-release.jks" >> "$GITHUB_OUTPUT"
-            echo "has_signing=true" >> "$GITHUB_OUTPUT"
           else
             echo "path=" >> "$GITHUB_OUTPUT"
-            echo "has_signing=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK
+      - name: Compile Native Kotlin & Compose Release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -79,33 +65,33 @@ jobs:
             exit 1
           fi
           mkdir -p dist-android
-          cp "$APK_PATH" "dist-android/Imagine-WatchTogether-v1.0.0.apk"
+          cp "$APK_PATH" "dist-android/Imagine-WatchTogether-v2.0.0.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "dist-android/Imagine-WatchTogether-v1.0.0.apk"
+            "$APKSIGNER" verify --print-certs "dist-android/Imagine-WatchTogether-v2.0.0.apk"
           fi
-          ls -lh "dist-android/Imagine-WatchTogether-v1.0.0.apk"
+          ls -lh "dist-android/Imagine-WatchTogether-v2.0.0.apk"
 
-      - name: Upload APK Workflow Artifact
+      - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Imagine-WatchTogether-Android-APK
-          path: dist-android/Imagine-WatchTogether-v1.0.0.apk
+          name: Imagine-WatchTogether-Native-Android-APK
+          path: dist-android/Imagine-WatchTogether-v2.0.0.apk
           retention-days: 30
 
-      - name: Publish APK to GitHub Release
+      - name: Publish Native APK to GitHub Release
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Imaginé Android App (com.imagine.app)
+          name: Imaginé Native Android App (com.imagine.app)
           body: |
-            Signed release APK for **Imaginé — WatchTogether** (`com.imagine.app`).
-            - Package ID: `com.imagine.app`
-            - HTTPS-only WebView (`usesCleartextTraffic=false`) + App Links enabled
-            - Native LiveKit background Microphone Foreground Service
-            - Supports Android Gallery photo/sticker uploads, fullscreen playback, and hardware Back button
-          files: dist-android/Imagine-WatchTogether-v1.0.0.apk
+            Full Native Kotlin + Jetpack Compose + Media3 ExoPlayer + LiveKit Android APK (`com.imagine.app`, v2.0.0).
+            - 100% Native Jetpack Compose UI (zero website wrapper)
+            - Native Media3 ExoPlayer with PiP, double-tap seek, local gallery files, cloud uploads, YouTube & Cinema stage
+            - Official LiveKit Android SDK (`io.livekit:livekit-android:2.32.0`) with 12 interactive voice seats & Microphone Foreground Service
+            - Shared real-time Supabase rooms, Gallery Photo + Caption chat, Personal Sticker Vault & Host Controls
+          files: dist-android/Imagine-WatchTogether-v2.0.0.apk
           prerelease: false
           make_latest: true
         env:
