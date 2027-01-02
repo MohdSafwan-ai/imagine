@@ -32,6 +32,19 @@ export interface UserProfile {
   bio: string;
   favoritePlace: string;
   hasPin: boolean;
+  friendCode?: string;
+}
+
+export interface FriendPublicCard {
+  id: string;
+  username: string;
+  displayName: string;
+  initials: string;
+  avatarColor: string;
+  avatarUrl?: string;
+  roleBadge: string;
+  bio?: string;
+  friendCode: string;
 }
 
 export interface UserSticker {

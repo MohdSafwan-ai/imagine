@@ -15,6 +15,7 @@ interface RpcAccountRow {
   role_badge: string;
   bio: string;
   favorite_place: string;
+  friend_code?: string;
 }
 
 const SIGNUP_AVATAR_GRADIENTS = [
@@ -140,6 +141,7 @@ export async function POST(request: Request) {
     bio: row.bio || "",
     favoritePlace: row.favorite_place || "",
     hasPin: false,
+    friendCode: row.friend_code || "",
   };
 
   const token = createSessionToken({ userId: profile.id, email: row.email });

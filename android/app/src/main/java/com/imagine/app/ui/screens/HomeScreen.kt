@@ -1,11 +1,17 @@
 package com.imagine.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,29 +24,44 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,7 +75,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,64 +85,73 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import com.imagine.app.R
 import com.imagine.app.data.ApiClient
+import com.imagine.app.data.InboxLocalStore
 import com.imagine.app.data.MediaUploadHelper
 import com.imagine.app.model.CatalogMovies
+import com.imagine.app.model.CinemaSearchItem
 import com.imagine.app.model.DemoMovie
+import com.imagine.app.model.FriendContact
 import com.imagine.app.model.UserProfile
 import com.imagine.app.model.VideoSourceType
 import com.imagine.app.model.WatchRoomRecord
 import com.imagine.app.model.extractYouTubeId
+import com.imagine.app.model.toDemoMovie
+import com.imagine.app.realtime.AppInboxRealtimeClient
 import com.imagine.app.ui.components.ImagineLogoBadge
 import com.imagine.app.ui.components.ImagineObsidianBackdrop
-import com.imagine.app.ui.components.LiquidGlassCard
 import com.imagine.app.ui.components.LiquidGlassPill
 import com.imagine.app.ui.components.UserAvatarView
 import com.imagine.app.ui.theme.ImagineColors
 import kotlinx.coroutines.launch
 
-private data class FeatureHighlight(
-    val icon: ImageVector,
-    val title: String,
-    val description: String,
-    val accent: Color
+enum class AppTab {
+    HOME,
+    DISCOVER,
+    ROOMS,
+    INBOX,
+    SETTINGS
+}
+
+private data class NavTabItem(
+    val tab: AppTab,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
 )
 
-private val HOME_FEATURES = listOf(
-    FeatureHighlight(
-        icon = Icons.Rounded.Sync,
-        title = "Frame-Locked Sync",
-        description = "Every play, pause, and seek stays aligned across Android, iPhone, and web.",
-        accent = Color(0xFF38BDF8)
-    ),
-    FeatureHighlight(
-        icon = Icons.Rounded.Mic,
-        title = "Native LiveKit Voice",
-        description = "12 interactive seats with background microphone keepalive and active wave rings.",
-        accent = Color(0xFF22C55E)
-    ),
-    FeatureHighlight(
-        icon = Icons.Rounded.CameraAlt,
-        title = "Gallery Photos & Vault",
-        description = "Send crisp phone photos with captions and custom gallery stickers straight to chat.",
-        accent = Color(0xFFF472B6)
-    ),
-    FeatureHighlight(
-        icon = Icons.Rounded.Lock,
-        title = "Private Screening ID",
-        description = "Rooms require generated WT-XXXX codes with host-enforced playback control.",
-        accent = Color(0xFFA855F7)
-    )
+private val NAV_TABS = listOf(
+    NavTabItem(AppTab.HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    NavTabItem(AppTab.DISCOVER, "Discover", Icons.Rounded.Explore, Icons.Outlined.Explore),
+    NavTabItem(AppTab.ROOMS, "Rooms", Icons.Rounded.MeetingRoom, Icons.Outlined.MeetingRoom),
+    NavTabItem(AppTab.INBOX, "Inbox", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
+    NavTabItem(AppTab.SETTINGS, "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+)
+
+private data class PendingCreateAction(
+    val sourceTab: Int = 0,
+    val preselectedMovie: DemoMovie? = null
 )
 
 private val ROOM_NAME_PRESETS = listOf(
@@ -128,309 +160,210 @@ private val ROOM_NAME_PRESETS = listOf(
     "Cozy Premiere"
 )
 
+private val IcySkyCyan = Color(0xFF7DD3FC)
+private val SlateSecondary = Color(0xFF94A3B8)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     api: ApiClient,
     profile: UserProfile?,
     sessionChecked: Boolean,
+    activeTab: AppTab,
+    onSelectTab: (AppTab) -> Unit,
     authSheetOpen: Boolean,
     onSetAuthSheetOpen: (Boolean) -> Unit,
     onProfileUpdated: (UserProfile?) -> Unit,
-    onEnterRoom: (WatchRoomRecord, DemoMovie, Boolean) -> Unit
+    onEnterRoom: (WatchRoomRecord, DemoMovie, Boolean) -> Unit,
+    inboxStore: InboxLocalStore,
+    inboxClient: AppInboxRealtimeClient,
+    unreadInboxCount: Int
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
 
     var createOpen by remember { mutableStateOf(false) }
+    var createInitialSourceTab by remember { mutableIntStateOf(0) }
+    var createPreselectedMovie by remember { mutableStateOf<DemoMovie?>(null) }
     var joinOpen by remember { mutableStateOf(false) }
-    var pendingAfterAuth by remember { mutableStateOf<String?>(null) }
-    var whisperDecoded by remember { mutableStateOf(false) }
+    var pendingCreateAfterAuth by remember { mutableStateOf<PendingCreateAction?>(null) }
+    var creatingInviteRoom by remember { mutableStateOf(false) }
+
+    var trendingItems by remember { mutableStateOf<List<CinemaSearchItem>>(emptyList()) }
+    var trendingLoading by remember { mutableStateOf(true) }
 
     val isSignedIn = profile != null && profile.id.startsWith("acct_")
+
+    LaunchedEffect(Unit) {
+        trendingLoading = true
+        trendingItems = api.fetchTrendingCinema()
+        trendingLoading = false
+    }
+
+    fun requestCreateRoom(sourceTab: Int = 0, movie: DemoMovie? = null) {
+        if (isSignedIn) {
+            createInitialSourceTab = sourceTab
+            createPreselectedMovie = movie
+            createOpen = true
+        } else {
+            pendingCreateAfterAuth = PendingCreateAction(sourceTab = sourceTab, preselectedMovie = movie)
+            onSetAuthSheetOpen(true)
+        }
+    }
+
+    fun joinRoomByCode(rawCode: String) {
+        val normalized = rawCode.trim().uppercase().let {
+            if (it.matches(Regex("^[A-Z0-9]{4}$"))) "WT-$it" else it
+        }
+        if (normalized.isEmpty()) {
+            Toast.makeText(context, "Invalid room code.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            val lookup = api.lookupRoom(normalized)
+            val found = lookup.room
+            if (found != null && found.isActive) {
+                val movie = CatalogMovies.ALL.firstOrNull { it.id == found.movieId } ?: CatalogMovies.ALL.first()
+                onEnterRoom(found, movie, found.hostId == profile?.id)
+            } else {
+                Toast.makeText(
+                    context,
+                    lookup.error ?: "No active room found for $normalized.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun createRoomAndInviteFriend(friend: FriendContact) {
+        if (!isSignedIn) {
+            onSetAuthSheetOpen(true)
+            return
+        }
+        if (creatingInviteRoom) return
+        creatingInviteRoom = true
+        scope.launch {
+            val defaultMovie = CatalogMovies.ALL.first()
+            val res = api.createRoom("Private Screening", defaultMovie)
+            if (res.statusCode == 401) {
+                creatingInviteRoom = false
+                onSetAuthSheetOpen(true)
+                return@launch
+            }
+            val room = res.room
+            if (room != null) {
+                val delivered = try {
+                    inboxClient.sendDirectMessage(
+                        targetFriend = friend,
+                        text = "Join our movie night!",
+                        roomInviteCode = room.roomCode,
+                        roomInviteName = room.roomName
+                    ).delivered
+                } catch (_: Exception) {
+                    false
+                }
+                creatingInviteRoom = false
+                Toast.makeText(
+                    context,
+                    if (delivered) {
+                        "Invite ${room.roomCode} sent to ${friend.displayName}!"
+                    } else {
+                        "Invite ${room.roomCode} queued for ${friend.displayName}."
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+                onEnterRoom(room, defaultMovie, true)
+            } else {
+                creatingInviteRoom = false
+                Toast.makeText(
+                    context,
+                    res.error ?: "Could not create invite room.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ImagineObsidianBackdrop()
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            // Top App Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ImagineLogoBadge(size = 34.dp)
-                    Column {
-                        Text(
-                            text = "Imaginé",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "WatchTogether Android",
-                            fontSize = 11.sp,
-                            color = ImagineColors.TextSecondary
-                        )
-                    }
-                }
-
-                LiquidGlassPill(
-                    onClick = { onSetAuthSheetOpen(true) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    if (isSignedIn && profile != null) {
-                        UserAvatarView(
-                            avatarUrl = profile.avatarUrl,
-                            initials = profile.initials,
-                            size = 24.dp,
-                            fontSizeSp = 10
-                        )
-                        Text(
-                            text = profile.displayName,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = ImagineColors.CyanAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (sessionChecked) "Sign In" else "...",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                when (activeTab) {
+                    AppTab.HOME -> {
+                        HomeTabContent(
+                            profile = profile,
+                            sessionChecked = sessionChecked,
+                            isSignedIn = isSignedIn,
+                            unreadInboxCount = unreadInboxCount,
+                            trendingItems = trendingItems,
+                            trendingLoading = trendingLoading,
+                            onOpenInbox = { onSelectTab(AppTab.INBOX) },
+                            onOpenDiscover = { onSelectTab(AppTab.DISCOVER) },
+                            onOpenAuth = { onSetAuthSheetOpen(true) },
+                            onCreateRoom = { requestCreateRoom(sourceTab = 0, movie = null) },
+                            onCreateYouTubeRoom = { requestCreateRoom(sourceTab = 1, movie = null) },
+                            onCreateRoomWithMovie = { movie -> requestCreateRoom(sourceTab = 0, movie = movie) },
+                            onJoinRoom = { joinOpen = true }
                         )
                     }
-                }
-            }
 
-            // Hero Dedication Pill + Display Title
-            LiquidGlassPill(
-                backgroundColor = Color(0x661E1430),
-                borderColor = Color(0x4DFB7185),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    tint = ImagineColors.CoralRose,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "Made with the love of Kalpana",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFFFFE4E6)
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Your friends.\nYour movie night.",
-                    fontSize = 34.sp,
-                    lineHeight = 38.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "Native hardware playback, LiveKit voice seats, gallery photo chat, and real-time room sync — built seamlessly between Android and iPhone.",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = ImagineColors.TextSecondary
-                )
-            }
-
-            // Primary Room Actions
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(
-                    onClick = {
-                        if (isSignedIn) {
-                            createOpen = true
-                        } else {
-                            pendingAfterAuth = "create"
-                            onSetAuthSheetOpen(true)
-                        }
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = ImagineColors.VoidObsidian
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Create Room", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-
-                OutlinedButton(
-                    onClick = { joinOpen = true },
-                    shape = RoundedCornerShape(999.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ImagineColors.GlassBorderStrong),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0x99111829),
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Join Room", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                }
-            }
-
-            // Cryptic Love Whisper Card
-            LiquidGlassCard(cornerRadius = 22.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "I WILL TELL YOU THE THING",
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ImagineColors.CyanAccent
-                    )
-                    LiquidGlassPill(
-                        onClick = { whisperDecoded = !whisperDecoded },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (whisperDecoded) "Seal whisper" else "Decode whisper",
-                            fontSize = 11.sp,
-                            color = Color.White
+                    AppTab.DISCOVER -> {
+                        DiscoverScreen(
+                            api = api,
+                            inboxStore = inboxStore,
+                            profile = profile,
+                            onCreateRoomWithMovie = { movie -> requestCreateRoom(sourceTab = 0, movie = movie) },
+                            onJoinRoomCode = { code -> joinRoomByCode(code) },
+                            onRequireSignIn = { onSetAuthSheetOpen(true) },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = if (whisperDecoded) {
-                        "\"Even across miles and screens, every late-night film, quiet conversation, and shared laugh belongs under one quiet sky — always built with love for Kalpana.\""
-                    } else {
-                        "\"One quiet theater waiting behind a private room code — tap Decode whisper whenever you miss movie night.\""
-                    },
-                    fontSize = 13.sp,
-                    fontStyle = FontStyle.Italic,
-                    lineHeight = 19.sp,
-                    color = Color(0xFFE4E4E7)
-                )
-            }
 
-            // Theater Preview Card
-            LiquidGlassCard(
-                cornerRadius = 24.dp,
-                modifier = Modifier.clickable {
-                    if (isSignedIn) createOpen = true else {
-                        pendingAfterAuth = "create"
-                        onSetAuthSheetOpen(true)
+                    AppTab.ROOMS -> {
+                        RoomsTabScreen(
+                            api = api,
+                            profile = profile,
+                            onRequireSignIn = { onSetAuthSheetOpen(true) },
+                            onEnterRoom = onEnterRoom,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ImagineLogoBadge(size = 28.dp)
-                        Column {
-                            Text("Private Screening Pass", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                            Text("ExoPlayer • LiveKit Voice • Instant Photos", fontSize = 11.sp, color = ImagineColors.TextSecondary)
-                        }
-                    }
-                    LiquidGlassPill(backgroundColor = Color(0x2222C55E), borderColor = Color(0x5522C55E)) {
-                        Text("Native Engine", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ImagineColors.MintGlow)
-                    }
-                }
-            }
 
-            // Snap Feature Carousel
-            val pagerState = rememberPagerState(pageCount = { HOME_FEATURES.size })
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "BUILT FOR MOVIE NIGHT",
-                    fontSize = 11.sp,
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ImagineColors.CyanAccent
-                )
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(end = 24.dp),
-                    pageSpacing = 12.dp
-                ) { page ->
-                    val feat = HOME_FEATURES[page]
-                    LiquidGlassCard(
-                        cornerRadius = 20.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(feat.accent.copy(alpha = 0.16f))
-                                .border(1.dp, feat.accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(feat.icon, contentDescription = null, tint = feat.accent, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(feat.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(feat.description, fontSize = 13.sp, lineHeight = 18.sp, color = ImagineColors.TextSecondary)
+                    AppTab.INBOX -> {
+                        InboxScreen(
+                            api = api,
+                            profile = profile,
+                            inboxStore = inboxStore,
+                            inboxClient = inboxClient,
+                            onRequireSignIn = { onSetAuthSheetOpen(true) },
+                            onJoinRoomCode = { code -> joinRoomByCode(code) },
+                            onCreateRoomForFriend = { friend -> createRoomAndInviteFriend(friend) },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(HOME_FEATURES.size) { index ->
-                        val active = pagerState.currentPage == index
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .height(6.dp)
-                                .width(if (active) 20.dp else 6.dp)
-                                .clip(CircleShape)
-                                .background(if (active) ImagineColors.CyanAccent else Color(0x44FFFFFF))
+
+                    AppTab.SETTINGS -> {
+                        SettingsTabScreen(
+                            api = api,
+                            profile = profile,
+                            onOpenAuthModal = { onSetAuthSheetOpen(true) },
+                            onProfileUpdated = onProfileUpdated,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            ImagineBottomNavDock(
+                activeTab = activeTab,
+                unreadInboxCount = unreadInboxCount,
+                onSelectTab = onSelectTab
+            )
         }
 
         if (authSheetOpen) {
@@ -438,16 +371,22 @@ fun HomeScreen(
                 api = api,
                 profile = profile,
                 onDismiss = {
-                    pendingAfterAuth = null
+                    pendingCreateAfterAuth = null
                     onSetAuthSheetOpen(false)
                 },
                 onAuthenticated = { nextProfile ->
                     onProfileUpdated(nextProfile)
                     onSetAuthSheetOpen(false)
-                    if (pendingAfterAuth == "create") {
-                        pendingAfterAuth = null
+                    val pending = pendingCreateAfterAuth
+                    pendingCreateAfterAuth = null
+                    if (pending != null) {
+                        createInitialSourceTab = pending.sourceTab
+                        createPreselectedMovie = pending.preselectedMovie
                         createOpen = true
                     }
+                },
+                onProfileChanged = { nextProfile ->
+                    onProfileUpdated(nextProfile)
                 },
                 onSignedOut = {
                     onProfileUpdated(null)
@@ -459,14 +398,22 @@ fun HomeScreen(
         if (createOpen) {
             CreateRoomSheet(
                 api = api,
-                onDismiss = { createOpen = false },
+                initialSourceTab = createInitialSourceTab,
+                preselectedMovie = createPreselectedMovie,
+                onDismiss = {
+                    createOpen = false
+                    createPreselectedMovie = null
+                },
                 onCreated = { room, initialMovie ->
                     createOpen = false
+                    createPreselectedMovie = null
                     onEnterRoom(room, initialMovie, true)
                 },
                 onRequireSignIn = {
+                    val savedSource = createInitialSourceTab
+                    val savedMovie = createPreselectedMovie
                     createOpen = false
-                    pendingAfterAuth = "create"
+                    pendingCreateAfterAuth = PendingCreateAction(sourceTab = savedSource, preselectedMovie = savedMovie)
                     onSetAuthSheetOpen(true)
                 }
             )
@@ -485,6 +432,880 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun HomeTabContent(
+    profile: UserProfile?,
+    sessionChecked: Boolean,
+    isSignedIn: Boolean,
+    unreadInboxCount: Int,
+    trendingItems: List<CinemaSearchItem>,
+    trendingLoading: Boolean,
+    onOpenInbox: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onOpenAuth: () -> Unit,
+    onCreateRoom: () -> Unit,
+    onCreateYouTubeRoom: () -> Unit,
+    onCreateRoomWithMovie: (DemoMovie) -> Unit,
+    onJoinRoom: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+    ) {
+        // Hero Visual Stage with Compact Header overlaid on obsidian fade
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+                painter = painterResource(id = R.drawable.hero_movie_night),
+                contentDescription = "Friends watching a movie together",
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.CenterEnd,
+                modifier = Modifier.matchParentSize()
+            )
+
+            // Horizontal obsidian fade so left headline pops crisply
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0.0f to Color(0xF507090F),
+                            0.36f to Color(0xCC07090F),
+                            0.62f to Color(0x4007090F),
+                            1.0f to Color(0x1007090F)
+                        )
+                    )
+            )
+
+            // Top + bottom vertical fade seamlessly blending into #07090F
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xD807090F),
+                            0.24f to Color.Transparent,
+                            0.68f to Color(0x2807090F),
+                            1.0f to ImagineColors.VoidObsidian
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+            ) {
+                // Compact Top App Header (strictly no subtitle / dedication here)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ImagineLogoBadge(size = 34.dp)
+                        Text(
+                            text = "Imaginé",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp,
+                            color = Color.White
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Instagram-style DM Inbox Circle
+                        Box(
+                            modifier = Modifier.size(42.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xC20D1322))
+                                    .border(1.dp, Color(0x2BFFFFFF), CircleShape)
+                                    .clickable(onClick = onOpenInbox),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Inbox",
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .offset(x = 1.dp, y = (-1).dp)
+                                        .graphicsLayer { rotationZ = -24f }
+                                )
+                            }
+
+                            if (unreadInboxCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 1.dp, y = 1.dp)
+                                        .height(17.dp)
+                                        .widthIn(min = 17.dp)
+                                        .clip(CircleShape)
+                                        .background(ImagineColors.CoralRose)
+                                        .border(1.5.dp, ImagineColors.VoidObsidian, CircleShape)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (unreadInboxCount > 99) "99+" else unreadInboxCount.toString(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        // Profile / DP Circle Button
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onOpenAuth),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSignedIn && profile != null) {
+                                UserAvatarView(
+                                    avatarUrl = profile.avatarUrl,
+                                    initials = profile.initials,
+                                    size = 38.dp,
+                                    fontSizeSp = 13,
+                                    modifier = Modifier.border(
+                                        width = 1.25.dp,
+                                        color = Color(0x7038BDF8),
+                                        shape = CircleShape
+                                    )
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0xC20D1322))
+                                        .border(1.dp, Color(0x2BFFFFFF), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = if (sessionChecked) "Sign In" else "Account",
+                                        tint = Color(0xFFE2E8F0),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(52.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, bottom = 20.dp)
+                ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                append("Your friends.\nYour ")
+                            }
+                            withStyle(SpanStyle(color = IcySkyCyan, fontWeight = FontWeight.ExtraBold)) {
+                                append("movie night.")
+                            }
+                        },
+                        fontSize = 31.sp,
+                        lineHeight = 35.sp,
+                        letterSpacing = (-0.7).sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Watch together, talk, and make every moment special.",
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = ImagineColors.TextSecondary,
+                        modifier = Modifier.widthIn(max = 224.dp)
+                    )
+                }
+            }
+        }
+
+        // Primary Room CTA Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = onCreateRoom,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = ImagineColors.VoidObsidian
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Create a Room",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            OutlinedButton(
+                onClick = onJoinRoom,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, ImagineColors.GlassBorderStrong),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xCC0D1322),
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Login,
+                    contentDescription = null,
+                    tint = Color(0xFFCBD5E1),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Join a Room",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // 2x2 Quick Bento Grid
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeBentoCard(
+                    artResId = R.drawable.art_clapper,
+                    title = "Watch Movies\nTogether",
+                    subtitle = "Your favourite movies, with your people.",
+                    onClick = onOpenDiscover,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeBentoCard(
+                    artResId = R.drawable.art_youtube,
+                    title = "Watch YouTube\nTogether",
+                    subtitle = "Any video, any vibe.",
+                    onClick = onCreateYouTubeRoom,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeBentoCard(
+                    artResId = R.drawable.art_mic,
+                    title = "Talk with\nFriends",
+                    subtitle = "Voice chat while watching.",
+                    onClick = onCreateRoom,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeBentoCard(
+                    artResId = R.drawable.art_emoji,
+                    title = "Chat &\nReact",
+                    subtitle = "Send messages, react with emojis.",
+                    onClick = onOpenInbox,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // Trending Together Carousel
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = ImagineColors.CyanAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = "Trending Together",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+
+            LiquidGlassPill(
+                backgroundColor = Color(0x990D1322),
+                borderColor = Color(0x22FFFFFF),
+                onClick = onOpenDiscover,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "See all",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFCBD5E1)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = IcySkyCyan,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        when {
+            trendingLoading -> {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(4) {
+                        Box(
+                            modifier = Modifier
+                                .width(112.dp)
+                                .height(164.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF131B2E), ImagineColors.DeepSlate)
+                                    )
+                                )
+                                .border(1.dp, ImagineColors.GlassBorder, RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Movie,
+                                contentDescription = null,
+                                tint = Color(0x3338BDF8),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            trendingItems.isNotEmpty() -> {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = trendingItems,
+                        key = { "${it.mediaType}-${it.id}-${it.title}" }
+                    ) { item ->
+                        TrendingPosterCard(
+                            item = item,
+                            onClick = { onCreateRoomWithMovie(item.toDemoMovie()) }
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(items = CatalogMovies.ALL, key = { it.id }) { movie ->
+                        FallbackMoviePosterCard(
+                            movie = movie,
+                            onClick = { onCreateRoomWithMovie(movie) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Bottom Promo Banner Card (obsidian + subtle icy-cyan bottom-right glow)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xE610182A), ImagineColors.DeepSlate)
+                    )
+                )
+                .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(20.dp))
+                .clickable(onClick = onCreateRoom)
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x2E38BDF8), Color.Transparent),
+                        center = Offset(size.width * 0.9f, size.height * 0.95f),
+                        radius = size.maxDimension * 0.65f
+                    ),
+                    radius = size.maxDimension * 0.65f,
+                    center = Offset(size.width * 0.9f, size.height * 0.95f)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.art_clapper),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .graphicsLayer { rotationZ = -8f }
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(14.dp))
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Good movies. Great company.\nUnforgettable nights.",
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Create your room and invite your friends.",
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = SlateSecondary
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x2238BDF8))
+                        .border(1.dp, Color(0x4438BDF8), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = IcySkyCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // Restrained Dedication Footer at Bottom of Scroll
+        Text(
+            text = "Imaginé — Made with love of Kalpana",
+            fontSize = 11.sp,
+            color = ImagineColors.TextMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun HomeBentoCard(
+    artResId: Int,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = modifier
+            .height(92.dp)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xE011192B), Color(0xF00B101D))
+                )
+            )
+            .border(1.dp, Color(0x20FFFFFF), shape)
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Image(
+            painter = painterResource(id = artResId),
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 10.sp,
+                lineHeight = 12.5.sp,
+                color = SlateSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(Color(0x16FFFFFF)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = Color(0xFFCBD5E1),
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendingPosterCard(
+    item: CinemaSearchItem,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .width(112.dp)
+            .height(164.dp)
+            .clip(shape)
+            .background(ImagineColors.DeepSlate)
+            .border(1.dp, ImagineColors.GlassBorder, shape)
+            .clickable(onClick = onClick)
+    ) {
+        if (!item.poster.isNullOrBlank()) {
+            SubcomposeAsyncImage(
+                model = item.poster,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                loading = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF101727))
+                    )
+                },
+                error = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF162033), ImagineColors.DeepSlate)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Movie,
+                            contentDescription = null,
+                            tint = Color(0x5538BDF8),
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF162033), ImagineColors.DeepSlate)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Movie,
+                    contentDescription = null,
+                    tint = Color(0x5538BDF8),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        if (item.mediaType.equals("tv", ignoreCase = true)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xB807090F))
+                    .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "SERIES",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    color = IcySkyCyan
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.48f to Color(0x1807090F),
+                        1.0f to Color(0xEE07090F)
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = item.title,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.year.isNotBlank()) {
+                Text(
+                    text = item.year,
+                    fontSize = 9.5.sp,
+                    color = SlateSecondary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FallbackMoviePosterCard(
+    movie: DemoMovie,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .width(112.dp)
+            .height(164.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF152036), ImagineColors.DeepSlate, ImagineColors.VoidObsidian)
+                )
+            )
+            .border(1.dp, ImagineColors.GlassBorder, shape)
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Movie,
+            contentDescription = null,
+            tint = Color(0x5538BDF8),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-10).dp)
+                .size(28.dp)
+        )
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = movie.title,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = movie.year.toString(),
+                fontSize = 9.5.sp,
+                color = SlateSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImagineBottomNavDock(
+    activeTab: AppTab,
+    unreadInboxCount: Int,
+    onSelectTab: (AppTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xF0080C15))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color(0x18FFFFFF))
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(62.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NAV_TABS.forEach { item ->
+                val selected = activeTab == item.tab
+                val iconTint = if (selected) ImagineColors.CyanAccent else SlateSecondary
+                val labelColor = if (selected) Color.White else ImagineColors.TextMuted
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectTab(item.tab) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .width(46.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) Color(0x1F38BDF8) else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = item.label,
+                            tint = iconTint,
+                            modifier = Modifier.size(21.dp)
+                        )
+
+                        if (item.tab == AppTab.INBOX && unreadInboxCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-6).dp, y = 2.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(ImagineColors.CoralRose)
+                                    .border(1.5.dp, Color(0xFF080C15), CircleShape)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = item.label,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AccountAuthSheet(
@@ -492,7 +1313,8 @@ internal fun AccountAuthSheet(
     profile: UserProfile?,
     onDismiss: () -> Unit,
     onAuthenticated: (UserProfile) -> Unit,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onProfileChanged: ((UserProfile) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -506,6 +1328,7 @@ internal fun AccountAuthSheet(
     var bio by remember(profile) { mutableStateOf(profile?.bio ?: "") }
     var favoritePlace by remember(profile) { mutableStateOf(profile?.favoritePlace ?: "") }
     var busy by remember { mutableStateOf(false) }
+    var rotatingCode by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -523,7 +1346,11 @@ internal fun AccountAuthSheet(
             busy = false
             if (result.profile != null) {
                 Toast.makeText(context, "Profile picture updated!", Toast.LENGTH_SHORT).show()
-                onAuthenticated(result.profile)
+                if (onProfileChanged != null) {
+                    onProfileChanged(result.profile)
+                } else {
+                    onAuthenticated(result.profile)
+                }
             } else {
                 errorMsg = result.error ?: "Avatar upload failed."
             }
@@ -539,6 +1366,9 @@ internal fun AccountAuthSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -584,6 +1414,111 @@ internal fun AccountAuthSheet(
                     }
                 }
 
+                // Friend Code Copy & Rotate Card
+                val friendCode = profile.friendCode.trim()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ImagineColors.DeepSlate)
+                        .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "YOUR FRIEND CODE",
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateSecondary
+                            )
+                            Text(
+                                text = friendCode.ifBlank { "Tap rotate to generate" },
+                                fontSize = if (friendCode.isNotBlank()) 16.sp else 12.sp,
+                                fontFamily = if (friendCode.isNotBlank()) FontFamily.Monospace else FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold,
+                                color = IcySkyCyan
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (friendCode.isNotBlank()) {
+                                LiquidGlassPill(
+                                    backgroundColor = Color(0x1F38BDF8),
+                                    borderColor = Color(0x4438BDF8),
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Imaginé Friend Code", friendCode))
+                                        Toast.makeText(context, "Friend code copied!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy friend code",
+                                        tint = IcySkyCyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text("Copy", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                }
+                            }
+
+                            LiquidGlassPill(
+                                backgroundColor = Color(0xAA141B2D),
+                                borderColor = ImagineColors.GlassBorderStrong,
+                                onClick = {
+                                    if (rotatingCode || busy) return@LiquidGlassPill
+                                    scope.launch {
+                                        rotatingCode = true
+                                        errorMsg = null
+                                        val res = api.rotateFriendCode()
+                                        rotatingCode = false
+                                        if (res.profile != null) {
+                                            Toast.makeText(context, "Friend code updated!", Toast.LENGTH_SHORT).show()
+                                            if (onProfileChanged != null) {
+                                                onProfileChanged(res.profile)
+                                            } else {
+                                                onAuthenticated(res.profile)
+                                            }
+                                        } else {
+                                            errorMsg = res.error ?: "Could not rotate friend code."
+                                        }
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                if (rotatingCode) {
+                                    CircularProgressIndicator(
+                                        color = IcySkyCyan,
+                                        strokeWidth = 1.8.dp,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Rotate friend code",
+                                        tint = SlateSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text("Rotate", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Share this private code so friends can add you directly in Inbox.",
+                        fontSize = 11.sp,
+                        color = ImagineColors.TextSecondary
+                    )
+                }
+
                 DarkField(value = displayName, onValueChange = { displayName = it }, label = "Display Name")
                 DarkField(value = bio, onValueChange = { bio = it }, label = "Bio / Status")
                 DarkField(value = favoritePlace, onValueChange = { favoritePlace = it }, label = "Favorite Place")
@@ -605,7 +1540,9 @@ internal fun AccountAuthSheet(
                         enabled = !busy && displayName.trim().length >= 2,
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ImagineColors.VoidObsidian),
-                        modifier = Modifier.weight(1f).height(46.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
                     ) {
                         Text(if (busy) "Saving..." else "Save Profile", fontWeight = FontWeight.Bold)
                     }
@@ -678,7 +1615,9 @@ internal fun AccountAuthSheet(
                     enabled = !busy && email.isNotBlank() && password.length >= 6,
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ImagineColors.VoidObsidian),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
                 ) {
                     if (busy) {
                         CircularProgressIndicator(color = ImagineColors.VoidObsidian, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -696,6 +1635,8 @@ internal fun AccountAuthSheet(
 @Composable
 private fun CreateRoomSheet(
     api: ApiClient,
+    initialSourceTab: Int = 0,
+    preselectedMovie: DemoMovie? = null,
     onDismiss: () -> Unit,
     onCreated: (WatchRoomRecord, DemoMovie) -> Unit,
     onRequireSignIn: () -> Unit
@@ -703,9 +1644,24 @@ private fun CreateRoomSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var roomName by remember { mutableStateOf("Late Night Cinema") }
-    var sourceTab by remember { mutableStateOf(0) } // 0 = Presets, 1 = YouTube, 2 = Inside Room
-    var selectedPreset by remember { mutableStateOf(CatalogMovies.ALL.first()) }
+    val presetOptions = remember(preselectedMovie) {
+        if (preselectedMovie != null && CatalogMovies.ALL.none { it.id == preselectedMovie.id }) {
+            listOf(preselectedMovie) + CatalogMovies.ALL
+        } else {
+            CatalogMovies.ALL
+        }
+    }
+
+    var roomName by remember(preselectedMovie) {
+        mutableStateOf(
+            preselectedMovie?.title?.trim()?.take(34)?.takeIf { it.length >= 2 }
+                ?: "Late Night Cinema"
+        )
+    }
+    var sourceTab by remember(initialSourceTab) { mutableIntStateOf(initialSourceTab) } // 0 = Presets/Selected, 1 = YouTube, 2 = Inside Room
+    var selectedPreset by remember(preselectedMovie) {
+        mutableStateOf(preselectedMovie ?: CatalogMovies.ALL.first())
+    }
     var youtubeInput by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -719,6 +1675,9 @@ private fun CreateRoomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -749,7 +1708,7 @@ private fun CreateRoomSheet(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Presets", "YouTube Link", "Choose Inside").forEachIndexed { idx, label ->
+                listOf(if (preselectedMovie != null) "Selected" else "Presets", "YouTube Link", "Choose Inside").forEachIndexed { idx, label ->
                     LiquidGlassPill(
                         backgroundColor = if (sourceTab == idx) Color.White else Color(0x66161F34),
                         onClick = { sourceTab = idx; errorMsg = null },
@@ -763,7 +1722,7 @@ private fun CreateRoomSheet(
             when (sourceTab) {
                 0 -> {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CatalogMovies.ALL.forEach { mv ->
+                        presetOptions.forEach { mv ->
                             val selected = selectedPreset.id == mv.id
                             Row(
                                 modifier = Modifier
@@ -776,11 +1735,15 @@ private fun CreateRoomSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Icon(Icons.Rounded.Movie, contentDescription = null, tint = ImagineColors.CyanAccent, modifier = Modifier.size(18.dp))
                                     Column {
-                                        Text(mv.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                                        Text(mv.subtitle, fontSize = 11.sp, color = ImagineColors.TextSecondary)
+                                        Text(mv.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(mv.subtitle, fontSize = 11.sp, color = ImagineColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 if (selected) {
@@ -790,6 +1753,7 @@ private fun CreateRoomSheet(
                         }
                     }
                 }
+
                 1 -> {
                     DarkField(
                         value = youtubeInput,
@@ -797,6 +1761,7 @@ private fun CreateRoomSheet(
                         label = "Paste YouTube URL or 11-char ID"
                     )
                 }
+
                 else -> {
                     Text(
                         text = "Starts with the featured theater film — switch to Cloud Upload, Local Video, YouTube, or Cinema anytime inside the room.",
@@ -862,7 +1827,9 @@ private fun CreateRoomSheet(
                 enabled = !busy,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ImagineColors.VoidObsidian),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
                 if (busy) {
                     CircularProgressIndicator(color = ImagineColors.VoidObsidian, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -897,6 +1864,8 @@ private fun JoinRoomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -946,7 +1915,9 @@ private fun JoinRoomSheet(
                 enabled = !busy && codeInput.trim().length >= 4,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ImagineColors.VoidObsidian),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
                 if (busy) {
                     CircularProgressIndicator(color = ImagineColors.VoidObsidian, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -972,7 +1943,7 @@ fun DarkField(
         onValueChange = onValueChange,
         singleLine = true,
         label = { Text(label, fontSize = 12.sp) },
-        visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,

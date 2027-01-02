@@ -12,6 +12,7 @@ export interface LocalIdentity {
   bio: string;
   favoritePlace: string;
   hasPin: boolean;
+  friendCode: string;
   hasConfirmedName: boolean;
   isSignedIn: boolean;
 }
@@ -38,6 +39,7 @@ export const SSR_IDENTITY: LocalIdentity = {
   bio: "",
   favoritePlace: "",
   hasPin: false,
+  friendCode: "",
   hasConfirmedName: false,
   isSignedIn: false,
 };
@@ -86,6 +88,7 @@ function identitiesEqual(a: LocalIdentity, b: LocalIdentity): boolean {
     a.bio === b.bio &&
     a.favoritePlace === b.favoritePlace &&
     a.hasPin === b.hasPin &&
+    a.friendCode === b.friendCode &&
     a.hasConfirmedName === b.hasConfirmedName &&
     a.isSignedIn === b.isSignedIn
   );
@@ -125,6 +128,7 @@ function readSignedInIdentityFromStorage(): LocalIdentity | null {
         bio: parsed.bio || "",
         favoritePlace: parsed.favoritePlace || "",
         hasPin: Boolean(parsed.hasPin),
+        friendCode: typeof parsed.friendCode === "string" ? parsed.friendCode : "",
         hasConfirmedName: true,
         isSignedIn: true,
       };
@@ -171,6 +175,7 @@ export function profileToIdentity(profile: UserProfile): LocalIdentity {
     bio: profile.bio || "",
     favoritePlace: profile.favoritePlace || "",
     hasPin: Boolean(profile.hasPin),
+    friendCode: profile.friendCode || "",
     hasConfirmedName: isSignedIn,
     isSignedIn,
   };

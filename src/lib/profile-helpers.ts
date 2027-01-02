@@ -11,10 +11,11 @@ export interface DbProfileRow {
   bio: string;
   favorite_place: string;
   pin_code: string;
+  friend_code?: string;
 }
 
 export const PROFILE_SELECT_COLUMNS =
-  "id,username,display_name,initials,avatar_color,avatar_url,role_badge,bio,favorite_place,pin_code";
+  "id,username,display_name,initials,avatar_color,avatar_url,role_badge,bio,favorite_place,pin_code,friend_code";
 
 export function mapDbRowToUserProfile(row: DbProfileRow): UserProfile {
   return {
@@ -28,6 +29,7 @@ export function mapDbRowToUserProfile(row: DbProfileRow): UserProfile {
     bio: row.bio || "",
     favoritePlace: row.favorite_place || "",
     hasPin: Boolean(row.pin_code && row.pin_code.length > 0),
+    friendCode: row.friend_code || "",
   };
 }
 

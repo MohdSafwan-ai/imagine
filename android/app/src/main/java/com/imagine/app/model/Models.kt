@@ -182,7 +182,8 @@ data class UserProfile(
     val avatarUrl: String = "",
     val roleBadge: String = "Member",
     val bio: String = "",
-    val favoritePlace: String = ""
+    val favoritePlace: String = "",
+    val friendCode: String = ""
 ) {
     companion object {
         fun fromJson(obj: JSONObject?): UserProfile? {
@@ -190,6 +191,9 @@ data class UserProfile(
             val id = obj.optString("id", "").trim()
             val displayName = obj.optString("displayName", obj.optString("display_name", "")).trim()
             if (id.isEmpty() || displayName.isEmpty()) return null
+            val friendCode = obj.optString("friendCode", "").takeIf { it.isNotBlank() && it != "null" }
+                ?: obj.optString("friend_code", "").takeIf { it.isNotBlank() && it != "null" }
+                ?: ""
             return UserProfile(
                 id = id,
                 email = obj.optString("email", ""),
@@ -200,7 +204,8 @@ data class UserProfile(
                 avatarUrl = obj.optString("avatarUrl", obj.optString("avatar_url", "")),
                 roleBadge = obj.optString("roleBadge", obj.optString("role_badge", "Member")),
                 bio = obj.optString("bio", ""),
-                favoritePlace = obj.optString("favoritePlace", obj.optString("favorite_place", ""))
+                favoritePlace = obj.optString("favoritePlace", obj.optString("favorite_place", "")),
+                friendCode = friendCode.trim()
             )
         }
     }
@@ -422,3 +427,90 @@ fun buildCinemaEmbedUrl(
         }
     }
 }
+
+fun CinemaSearchItem.toDemoMovie(
+    preferredProvider: CinemaProvider = CinemaProvider.CINESRC,
+    season: Int = 1,
+    episode: Int = 1
+): DemoMovie {
+    val safeSeason = season.coerceAtLeast(1)
+    val safeEpisode = episode.coerceAtLeast(1)
+    val (resolvedProvider, url) = buildCinemaEmbedUrl(
+        provider = preferredProvider,
+        mediaType = mediaType,
+        id = id,
+        tmdbId = tmdbId,
+        season = safeSeason,
+        episode = safeEpisode
+    )
+    return DemoMovie(
+        id = "vidsrc-$mediaType-$id-s$safeSeason-e$safeEpisode",
+        title = if (mediaType == "tv") "$title S${safeSeason}E${safeEpisode}" else title,
+        subtitle = listOfNotNull(
+            resolvedProvider.label,
+            year.takeIf { it.isNotBlank() },
+            quality.takeIf { it.isNotBlank() }
+        ).joinToString(" • "),
+        genre = if (mediaType == "tv") "Series" else "Cinema",
+        year = year.toIntOrNull() ?: 2026,
+        durationSeconds = 0,
+        posterGradient = "from-[#1E293B] via-[#0F172A] to-[#090B10]",
+        accentColor = "#38BDF8",
+        synopsis = "",
+        sourceType = VideoSourceType.VIDSRC,
+        streamUrl = url,
+        vidsrcMeta = VidSrcMovieMeta(
+            mediaType = mediaType,
+            id = id,
+            tmdbId = tmdbId,
+            imdbId = imdbId,
+            provider = resolvedProvider,
+            season = if (mediaType == "tv") safeSeason else null,
+            episode = if (mediaType == "tv") safeEpisode else null
+        )
+    )
+}
+
+data class FriendContact(
+    val id: String,
+    val friendCode: String,
+    val displayName: String,
+    val initials: String,
+    val avatarColor: String = "from-[#1E293B] to-[#334155]",
+    val avatarUrl: String = "",
+    val bio: String = "",
+    val roleBadge: String = "Member",
+    val addedAtMs: Long = System.currentTimeMillis()
+)
+
+data class DirectMessageItem(
+    val id: String,
+    val peerId: String,
+    val senderId: String,
+    val senderName: String,
+    val text: String,
+    val roomInviteCode: String? = null,
+    val roomInviteName: String? = null,
+    val stickerUrl: String? = null,
+    val sentAtMs: Long,
+    val delivered: Boolean = true
+)
+
+data class InboxThreadSummary(
+    val friend: FriendContact,
+    val lastMessage: DirectMessageItem?,
+    val unreadCount: Int
+)
+
+data class MomentPost(
+    val id: String,
+    val authorId: String,
+    val authorName: String,
+    val authorAvatarUrl: String,
+    val caption: String,
+    val movieTitle: String? = null,
+    val posterUrl: String? = null,
+    val imdbId: String? = null,
+    val roomCode: String? = null,
+    val createdAtMs: Long
+)

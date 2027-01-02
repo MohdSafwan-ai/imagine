@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Camera,
   Check,
+  Copy,
   Eye,
   EyeOff,
+  Hash,
   Loader2,
   Lock,
   LogIn,
@@ -13,6 +15,7 @@ import {
   Mail,
   MapPin,
   Pencil,
+  RefreshCw,
   Sparkles,
   Trash2,
   User,
@@ -27,6 +30,7 @@ import {
 } from "@/lib/identity";
 import {
   clearProfileAvatarOnServer,
+  rotateFriendCodeOnServer,
   saveProfileDetailsOnServer,
   signInWithEmailOnServer,
   signOutOnServer,
@@ -67,6 +71,32 @@ export function AccountLoginModal({
   );
 }
 
+async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to execCommand fallback
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "true");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function AccountLoginModalContent({
   isOpen,
   identity,
@@ -95,22 +125,37 @@ function AccountLoginModalContent({
   const [showPassword, setShowPassword] = useState(false);
   const [submittingAuth, setSubmittingAuth] = useState(false);
 
-  // Authenticated view state (Profile / DP / Edit Details / Sign Out)
+  // Authenticated view state (Profile / DP / Friend ID / Edit Details / Sign Out)
   const [mode, setMode] = useState<"overview" | "edit">(
     initialMode === "edit" ? "edit" : "overview"
   );
   const [authError, setAuthError] = useState("");
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [removingAvatar, setRemovingAvatar] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [avatarNotice, setAvatarNotice] = useState("");
+
+  const [rotatedCodeOverride, setRotatedCodeOverride] = useState<string>("");
+  const [rotatingCode, setRotatingCode] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const [editName, setEditName] = useState(identity.name);
   const [editBio, setEditBio] = useState(identity.bio);
   const [editPlace, setEditPlace] = useState(identity.favoritePlace);
   const [savingDetails, setSavingDetails] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const activeFriendCode = (rotatedCodeOverride || identity.friendCode || "").trim();
 
   const handleAuthSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -222,6 +267,48 @@ function AccountLoginModalContent({
     showToast("Profile picture removed", "info");
   };
 
+  const handleCopyFriendCode = async () => {
+    if (!activeFriendCode) return;
+    const ok = await copyTextSafe(activeFriendCode);
+    if (!ok) {
+      setAuthError("Could not copy Friend ID. Copy it manually.");
+      return;
+    }
+    setCopiedCode(true);
+    showToast("Friend ID copied", "success");
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedCode(false);
+    }, 2000);
+  };
+
+  const handleRotateFriendCode = async () => {
+    if (!isSignedIn || rotatingCode) return;
+    setAuthError("");
+    setCopiedCode(false);
+    setRotatingCode(true);
+
+    const result = await rotateFriendCodeOnServer();
+    setRotatingCode(false);
+
+    if (result.error) {
+      setAuthError(result.error);
+      return;
+    }
+
+    if (result.profile && result.profile.id.startsWith("acct_")) {
+      signInWithProfile(result.profile);
+    }
+
+    const nextCode = result.profile?.friendCode;
+    if (nextCode) {
+      setRotatedCodeOverride(nextCode);
+    }
+    showToast("New Friend ID generated", "success");
+  };
+
   const handleSaveDetails = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanName = editName.trim();
@@ -270,6 +357,7 @@ function AccountLoginModalContent({
     submittingAuth ||
     uploadingAvatar ||
     removingAvatar ||
+    rotatingCode ||
     savingDetails ||
     signingOut;
 
@@ -319,7 +407,9 @@ function AccountLoginModalContent({
               }}
               className={cn(
                 "liquid-press flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
-                authTab === "signin" ? "liquid-btn-primary text-[#07090F]" : "text-[#A1A1AA] hover:text-white"
+                authTab === "signin"
+                  ? "liquid-btn-primary text-[#07090F]"
+                  : "text-[#A1A1AA] hover:text-white"
               )}
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
@@ -333,7 +423,9 @@ function AccountLoginModalContent({
               }}
               className={cn(
                 "liquid-press flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
-                authTab === "signup" ? "liquid-btn-primary text-[#07090F]" : "text-[#A1A1AA] hover:text-white"
+                authTab === "signup"
+                  ? "liquid-btn-primary text-[#07090F]"
+                  : "text-[#A1A1AA] hover:text-white"
               )}
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -524,7 +616,7 @@ function AccountLoginModalContent({
               />
               <button
                 type="button"
-                disabled={uploadingAvatar || removingAvatar}
+                disabled={isBusy}
                 onClick={() => avatarInputRef.current?.click()}
                 className="liquid-btn-primary liquid-press inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
               >
@@ -535,15 +627,71 @@ function AccountLoginModalContent({
               {identity.avatarUrl && (
                 <button
                   type="button"
-                  disabled={uploadingAvatar || removingAvatar}
+                  disabled={isBusy}
                   onClick={() => void handleRemoveAvatar()}
                   aria-label="Remove profile picture"
                   title="Remove DP"
-                  className="liquid-glass-pill liquid-press inline-flex h-11 w-11 items-center justify-center rounded-full text-rose-200 hover:border-rose-400/40 hover:bg-rose-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                  className="liquid-glass-pill liquid-press inline-flex h-11 w-11 items-center justify-center rounded-full text-rose-200 hover:border-rose-400/40 hover:bg-rose-500/15 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Unique Sign-In Friend ID (IMG-XXXXXX) */}
+          <div className="liquid-glass-well flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-sky-400/20 bg-[#0D1322]/90 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-400/10 text-sky-300">
+                <Hash className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-300/90">
+                  Friend ID
+                </p>
+                <p
+                  data-selectable="true"
+                  className="wt-selectable truncate font-mono text-sm font-bold tracking-[0.12em] text-white"
+                >
+                  {activeFriendCode || "Tap New Code"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isBusy || !activeFriendCode}
+                onClick={() => void handleCopyFriendCode()}
+                aria-label="Copy Friend ID"
+                className="liquid-glass-pill liquid-press inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-white hover:border-sky-400/40 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
+              >
+                {copiedCode ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    <span className="text-emerald-200">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleRotateFriendCode()}
+                aria-label="Generate new Friend ID"
+                className="liquid-glass-pill liquid-press inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-sky-200 hover:border-sky-400/45 hover:text-white disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5 text-sky-300", rotatingCode && "animate-spin")}
+                  aria-hidden="true"
+                />
+                <span>{rotatingCode ? "Updating..." : "New Code"}</span>
+              </button>
             </div>
           </div>
 
@@ -557,7 +705,9 @@ function AccountLoginModalContent({
               }}
               className={cn(
                 "liquid-press flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
-                mode === "overview" ? "liquid-btn-primary text-[#07090F]" : "text-[#A1A1AA] hover:text-white"
+                mode === "overview"
+                  ? "liquid-btn-primary text-[#07090F]"
+                  : "text-[#A1A1AA] hover:text-white"
               )}
             >
               <User className="h-3.5 w-3.5" aria-hidden="true" />
@@ -572,7 +722,9 @@ function AccountLoginModalContent({
               }}
               className={cn(
                 "liquid-press flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
-                mode === "edit" ? "liquid-btn-primary text-[#07090F]" : "text-[#A1A1AA] hover:text-white"
+                mode === "edit"
+                  ? "liquid-btn-primary text-[#07090F]"
+                  : "text-[#A1A1AA] hover:text-white"
               )}
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />

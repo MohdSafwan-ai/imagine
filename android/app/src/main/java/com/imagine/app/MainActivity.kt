@@ -13,19 +13,25 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.imagine.app.data.ApiClient
+import com.imagine.app.data.InboxLocalStore
 import com.imagine.app.model.CatalogMovies
 import com.imagine.app.model.UserProfile
 import com.imagine.app.model.WatchRoomRecord
+import com.imagine.app.realtime.AppInboxRealtimeClient
 import com.imagine.app.ui.screens.AccountAuthSheet
+import com.imagine.app.ui.screens.AppTab
 import com.imagine.app.ui.screens.HomeScreen
 import com.imagine.app.ui.screens.WatchRoomScreen
 import com.imagine.app.ui.theme.ImagineTheme
@@ -50,8 +56,14 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             ImagineTheme {
+                val appScope = rememberCoroutineScope()
+                val inboxStore = remember { InboxLocalStore(applicationContext) }
+                val inboxClient = remember(appScope) { AppInboxRealtimeClient(inboxStore, appScope) }
+                val unreadInboxCount by inboxStore.totalUnreadCount.collectAsState()
+
                 var profile by remember { mutableStateOf<UserProfile?>(null) }
                 var sessionChecked by remember { mutableStateOf(false) }
+                var activeTab by remember { mutableStateOf(AppTab.HOME) }
                 var authSheetOpen by remember { mutableStateOf(false) }
 
                 var currentRoom by remember { mutableStateOf<WatchRoomRecord?>(null) }
@@ -60,6 +72,7 @@ class MainActivity : AppCompatActivity() {
 
                 val pendingDeepLink by deepLinkRoomCodeState
                 val isInPipMode by inPipModeState
+                val signedInProfile = profile?.takeIf { it.id.startsWith("acct_") }
 
                 LaunchedEffect(Unit) {
                     val res = apiClient.fetchSession()
@@ -67,6 +80,28 @@ class MainActivity : AppCompatActivity() {
                         profile = res.profile
                     }
                     sessionChecked = true
+                }
+
+                LaunchedEffect(signedInProfile?.id) {
+                    val active = signedInProfile
+                    if (active != null) {
+                        inboxStore.setActiveAccount(active.id)
+                        inboxClient.start(active)
+                    } else {
+                        inboxClient.stop()
+                        inboxStore.setActiveAccount("")
+                    }
+                }
+
+                LaunchedEffect(signedInProfile) {
+                    val active = signedInProfile ?: return@LaunchedEffect
+                    inboxClient.updateSelfProfile(active)
+                }
+
+                DisposableEffect(inboxClient) {
+                    onDispose {
+                        inboxClient.stop()
+                    }
                 }
 
                 LaunchedEffect(pendingDeepLink) {
@@ -114,6 +149,8 @@ class MainActivity : AppCompatActivity() {
                             api = apiClient,
                             profile = profile,
                             sessionChecked = sessionChecked,
+                            activeTab = activeTab,
+                            onSelectTab = { activeTab = it },
                             authSheetOpen = authSheetOpen,
                             onSetAuthSheetOpen = { authSheetOpen = it },
                             onProfileUpdated = { updated -> profile = updated },
@@ -122,7 +159,10 @@ class MainActivity : AppCompatActivity() {
                                 isOriginalHost = host
                                 currentRoom = roomRec
                                 activeRoomPresenceState.value = true
-                            }
+                            },
+                            inboxStore = inboxStore,
+                            inboxClient = inboxClient,
+                            unreadInboxCount = unreadInboxCount
                         )
                     }
 
@@ -134,6 +174,9 @@ class MainActivity : AppCompatActivity() {
                             onAuthenticated = { updated ->
                                 profile = updated
                                 authSheetOpen = false
+                            },
+                            onProfileChanged = { updated ->
+                                profile = updated
                             },
                             onSignedOut = {
                                 profile = null

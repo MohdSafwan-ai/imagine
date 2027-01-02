@@ -55,6 +55,113 @@ interface ImdbSuggestionItem {
   i?: { imageUrl?: string };
 }
 
+interface CuratedTrendingEntry {
+  title: string;
+  year: number;
+  mediaType: VidSrcMediaKind;
+  imdbId: string;
+  tmdbId: string;
+  quality: string;
+}
+
+const CURATED_TRENDING_SLATE: readonly CuratedTrendingEntry[] = [
+  {
+    title: "Interstellar",
+    year: 2014,
+    mediaType: "movie",
+    imdbId: "tt0816692",
+    tmdbId: "157336",
+    quality: "4K",
+  },
+  {
+    title: "Spider-Man: No Way Home",
+    year: 2021,
+    mediaType: "movie",
+    imdbId: "tt10872600",
+    tmdbId: "634649",
+    quality: "HD",
+  },
+  {
+    title: "Avengers: Endgame",
+    year: 2019,
+    mediaType: "movie",
+    imdbId: "tt4154796",
+    tmdbId: "299534",
+    quality: "4K",
+  },
+  {
+    title: "Demon Slayer: Kimetsu no Yaiba",
+    year: 2019,
+    mediaType: "tv",
+    imdbId: "tt9335498",
+    tmdbId: "85937",
+    quality: "HD",
+  },
+  {
+    title: "Dune: Part Two",
+    year: 2024,
+    mediaType: "movie",
+    imdbId: "tt15239678",
+    tmdbId: "693134",
+    quality: "4K",
+  },
+  {
+    title: "Inception",
+    year: 2010,
+    mediaType: "movie",
+    imdbId: "tt1375666",
+    tmdbId: "27205",
+    quality: "HD",
+  },
+  {
+    title: "Oppenheimer",
+    year: 2023,
+    mediaType: "movie",
+    imdbId: "tt15398776",
+    tmdbId: "872585",
+    quality: "4K",
+  },
+  {
+    title: "Stranger Things",
+    year: 2016,
+    mediaType: "tv",
+    imdbId: "tt4574334",
+    tmdbId: "66732",
+    quality: "HD",
+  },
+];
+
+function getMetahubPoster(imdbId?: string | null): string | undefined {
+  if (!imdbId || !/^tt\d+$/i.test(imdbId)) return undefined;
+  return `https://images.metahub.space/poster/small/${imdbId.toLowerCase()}/img`;
+}
+
+function mapLatestItemToSearchItem(
+  entry: VidSrcLatestItem,
+  kind: VidSrcMediaKind
+): VidSrcSearchItem | null {
+  const imdbId = entry.imdb_id || undefined;
+  const tmdbId = extractNumericTmdbId(entry.tmdb_id);
+  const id = imdbId || tmdbId || "";
+  if (!id) return null;
+  const built = buildCinemaEmbedUrl({
+    mediaType: kind,
+    id,
+    tmdbId,
+    imdbId,
+  });
+  return {
+    id,
+    imdbId,
+    tmdbId,
+    title: entry.title || id,
+    mediaType: kind,
+    quality: entry.quality,
+    poster: getMetahubPoster(imdbId),
+    embedUrl: built.embedUrl,
+  };
+}
+
 async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<{
   ok: boolean;
   status: number;
@@ -338,6 +445,99 @@ export async function GET(request: Request) {
     return NextResponse.json({ items });
   }
 
+  if (mode === "trending") {
+    const rawType = (searchParams.get("type") || "all").toLowerCase();
+    const filterType: "all" | VidSrcMediaKind =
+      rawType === "movie" ? "movie" : rawType === "tv" ? "tv" : "all";
+
+    const seenKeys = new Set<string>();
+    const markSeen = (item: VidSrcSearchItem): void => {
+      if (item.imdbId) {
+        seenKeys.add(`${item.mediaType}:${item.imdbId.toLowerCase()}`);
+      }
+      if (item.tmdbId) {
+        seenKeys.add(`${item.mediaType}:${item.tmdbId}`);
+      }
+      seenKeys.add(`${item.mediaType}:${item.id.toLowerCase()}`);
+    };
+    const isDuplicate = (item: VidSrcSearchItem): boolean => {
+      if (item.imdbId && seenKeys.has(`${item.mediaType}:${item.imdbId.toLowerCase()}`)) {
+        return true;
+      }
+      if (item.tmdbId && seenKeys.has(`${item.mediaType}:${item.tmdbId}`)) {
+        return true;
+      }
+      return seenKeys.has(`${item.mediaType}:${item.id.toLowerCase()}`);
+    };
+
+    const items: VidSrcSearchItem[] = CURATED_TRENDING_SLATE.filter(
+      (entry) => filterType === "all" || entry.mediaType === filterType
+    ).map((entry) => {
+      const built = buildCinemaEmbedUrl({
+        mediaType: entry.mediaType,
+        id: entry.imdbId,
+        tmdbId: entry.tmdbId,
+        imdbId: entry.imdbId,
+      });
+      const item: VidSrcSearchItem = {
+        id: entry.imdbId,
+        imdbId: entry.imdbId,
+        tmdbId: entry.tmdbId,
+        title: entry.title,
+        year: entry.year,
+        mediaType: entry.mediaType,
+        quality: entry.quality,
+        poster: getMetahubPoster(entry.imdbId),
+        embedUrl: built.embedUrl,
+      };
+      markSeen(item);
+      return item;
+    });
+
+    const fetchJobs: Array<{ kind: VidSrcMediaKind; url: string; limit: number }> = [];
+    if (filterType === "all" || filterType === "movie") {
+      fetchJobs.push({
+        kind: "movie",
+        url: `${VIDSRC_BASE}/movies/latest/page-1.json`,
+        limit: filterType === "all" ? 12 : 24,
+      });
+    }
+    if (filterType === "all" || filterType === "tv") {
+      fetchJobs.push({
+        kind: "tv",
+        url: `${VIDSRC_BASE}/tvshows/latest/page-1.json`,
+        limit: filterType === "all" ? 12 : 24,
+      });
+    }
+
+    const results = await Promise.all(
+      fetchJobs.map(async (job) => {
+        const res = await fetchJsonWithTimeout<{ result?: VidSrcLatestItem[] }>(
+          job.url,
+          5000
+        );
+        return { job, res };
+      })
+    );
+
+    for (const { job, res } of results) {
+      if (!res.ok || !res.data || !Array.isArray(res.data.result)) {
+        continue;
+      }
+      let added = 0;
+      for (const entry of res.data.result) {
+        if (added >= job.limit) break;
+        const mapped = mapLatestItemToSearchItem(entry, job.kind);
+        if (!mapped || isDuplicate(mapped)) continue;
+        markSeen(mapped);
+        items.push(mapped);
+        added += 1;
+      }
+    }
+
+    return NextResponse.json({ items });
+  }
+
   // Default: Latest additions (/movies/latest/page-1.json or /tvshows/latest/page-1.json)
   const kind: VidSrcMediaKind = searchParams.get("type") === "tv" ? "tv" : "movie";
   const pageNum = Math.max(1, Math.min(20, Number(searchParams.get("page") || "1") || 1));
@@ -360,27 +560,8 @@ export async function GET(request: Request) {
 
   const items: VidSrcSearchItem[] = latestRes.data.result
     .slice(0, 24)
-    .map((entry) => {
-      const imdbId = entry.imdb_id || undefined;
-      const tmdbId = extractNumericTmdbId(entry.tmdb_id);
-      const id = imdbId || tmdbId || "";
-      const built = buildCinemaEmbedUrl({
-        mediaType: kind,
-        id,
-        tmdbId,
-        imdbId,
-      });
-      return {
-        id,
-        imdbId,
-        tmdbId,
-        title: entry.title || id,
-        mediaType: kind,
-        quality: entry.quality,
-        embedUrl: built.embedUrl,
-      };
-    })
-    .filter((item) => Boolean(item.id));
+    .map((entry) => mapLatestItemToSearchItem(entry, kind))
+    .filter((item): item is VidSrcSearchItem => item !== null);
 
   return NextResponse.json({ items });
 }

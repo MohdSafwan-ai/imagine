@@ -5,10 +5,12 @@ import android.net.Uri
 import com.imagine.app.AppConfig
 import com.imagine.app.model.CinemaSearchItem
 import com.imagine.app.model.DemoMovie
+import com.imagine.app.model.FriendContact
 import com.imagine.app.model.StorageVideoItem
 import com.imagine.app.model.UserProfile
 import com.imagine.app.model.UserSticker
 import com.imagine.app.model.WatchRoomRecord
+import com.imagine.app.model.computeInitials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
@@ -63,6 +65,11 @@ data class CloudUploadResult(
     val error: String? = null
 )
 
+data class FriendLookupResult(
+    val friend: FriendContact? = null,
+    val error: String? = null
+)
+
 class ApiClient(context: Context) {
     private val appContext = context.applicationContext
     private val cookieJar = PersistentCookieJar(appContext)
@@ -92,6 +99,14 @@ class ApiClient(context: Context) {
 
     private fun urlEncode(value: String): String {
         return URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    }
+
+    private fun optCleanString(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = obj.optString(key, "").trim()
+            if (value.isNotEmpty() && value != "null") return value
+        }
+        return ""
     }
 
     suspend fun fetchSession(): AuthResult = withContext(Dispatchers.IO) {
@@ -239,6 +254,73 @@ class ApiClient(context: Context) {
             }
         } catch (ex: Exception) {
             AuthResult(error = ex.localizedMessage ?: "Avatar upload failed.")
+        }
+    }
+
+    suspend fun rotateFriendCode(): AuthResult = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url("${AppConfig.BASE_WEB_URL}/api/profiles/rotate-code")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext AuthResult(error = extractError(raw, "Could not rotate friend code."))
+                }
+                val profile = UserProfile.fromJson(JSONObject(raw).optJSONObject("profile"))
+                AuthResult(
+                    profile = profile,
+                    error = if (profile == null) "Invalid profile response." else null
+                )
+            }
+        } catch (ex: Exception) {
+            AuthResult(error = ex.localizedMessage ?: "Network error rotating friend code.")
+        }
+    }
+
+    suspend fun lookupFriendByCode(code: String): FriendLookupResult = withContext(Dispatchers.IO) {
+        val clean = code.trim().uppercase()
+        if (clean.isEmpty()) {
+            return@withContext FriendLookupResult(error = "Please enter a friend code.")
+        }
+        try {
+            val req = Request.Builder()
+                .url("${AppConfig.BASE_WEB_URL}/api/profiles/lookup?code=${urlEncode(clean)}")
+                .get()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val fallback = when (resp.code) {
+                        401 -> "Please sign in to look up friend codes."
+                        404 -> "No member found with that friend code."
+                        else -> "Could not look up friend code."
+                    }
+                    return@withContext FriendLookupResult(error = extractError(raw, fallback))
+                }
+                val friendObj = JSONObject(raw).optJSONObject("friend")
+                    ?: return@withContext FriendLookupResult(error = "No member found with that friend code.")
+                val id = optCleanString(friendObj, "id")
+                if (id.isEmpty()) {
+                    return@withContext FriendLookupResult(error = "Invalid member profile returned.")
+                }
+                val displayName = optCleanString(friendObj, "displayName", "display_name").ifBlank { "Member" }
+                val friend = FriendContact(
+                    id = id,
+                    friendCode = optCleanString(friendObj, "friendCode", "friend_code").ifBlank { clean },
+                    displayName = displayName,
+                    initials = optCleanString(friendObj, "initials").ifBlank { computeInitials(displayName) },
+                    avatarColor = optCleanString(friendObj, "avatarColor", "avatar_color")
+                        .ifBlank { "from-[#1E293B] to-[#334155]" },
+                    avatarUrl = optCleanString(friendObj, "avatarUrl", "avatar_url"),
+                    bio = optCleanString(friendObj, "bio"),
+                    roleBadge = optCleanString(friendObj, "roleBadge", "role_badge").ifBlank { "Member" }
+                )
+                FriendLookupResult(friend = friend)
+            }
+        } catch (ex: Exception) {
+            FriendLookupResult(error = ex.localizedMessage ?: "Network error looking up friend code.")
         }
     }
 
@@ -760,6 +842,32 @@ class ApiClient(context: Context) {
         }
     }
 
+    private fun parseCinemaItems(rawJson: String): List<CinemaSearchItem> {
+        val arr = JSONObject(rawJson).optJSONArray("items") ?: return emptyList()
+        val out = mutableListOf<CinemaSearchItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "").trim()
+            val title = obj.optString("title", "").trim()
+            val embedUrl = obj.optString("embedUrl", "").trim()
+            if (id.isEmpty() || title.isEmpty()) continue
+            out.add(
+                CinemaSearchItem(
+                    id = id,
+                    tmdbId = obj.optString("tmdbId", "").takeIf { it.isNotBlank() && it != "null" },
+                    imdbId = obj.optString("imdbId", "").takeIf { it.isNotBlank() && it != "null" },
+                    title = title,
+                    year = obj.opt("year")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: "",
+                    mediaType = obj.optString("mediaType", "movie"),
+                    quality = obj.optString("quality", "").takeIf { it.isNotBlank() && it != "null" } ?: "",
+                    poster = obj.optString("poster", "").takeIf { it.isNotBlank() && it != "null" },
+                    embedUrl = embedUrl
+                )
+            )
+        }
+        return out
+    }
+
     suspend fun searchCinema(query: String): List<CinemaSearchItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
@@ -770,29 +878,22 @@ class ApiClient(context: Context) {
                 .build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext emptyList()
-                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@withContext emptyList()
-                val out = mutableListOf<CinemaSearchItem>()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optString("id", "").trim()
-                    val title = obj.optString("title", "").trim()
-                    val embedUrl = obj.optString("embedUrl", "").trim()
-                    if (id.isEmpty() || title.isEmpty()) continue
-                    out.add(
-                        CinemaSearchItem(
-                            id = id,
-                            tmdbId = obj.optString("tmdbId", "").takeIf { it.isNotBlank() && it != "null" },
-                            imdbId = obj.optString("imdbId", "").takeIf { it.isNotBlank() && it != "null" },
-                            title = title,
-                            year = obj.opt("year")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: "",
-                            mediaType = obj.optString("mediaType", "movie"),
-                            quality = obj.optString("quality", "").takeIf { it != "null" } ?: "",
-                            poster = obj.optString("poster", "").takeIf { it.isNotBlank() && it != "null" },
-                            embedUrl = embedUrl
-                        )
-                    )
-                }
-                out
+                parseCinemaItems(resp.body?.string().orEmpty())
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun fetchTrendingCinema(): List<CinemaSearchItem> = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url("${AppConfig.BASE_WEB_URL}/api/vidsrc?mode=trending")
+                .get()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                parseCinemaItems(resp.body?.string().orEmpty())
             }
         } catch (_: Exception) {
             emptyList()

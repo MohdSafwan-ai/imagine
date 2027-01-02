@@ -340,3 +340,28 @@ export async function clearProfileAvatarOnServer(): Promise<{
     return { error: "Network error while removing profile picture." };
   }
 }
+
+export async function rotateFriendCodeOnServer(): Promise<{
+  profile?: UserProfile;
+  error?: string;
+}> {
+  try {
+    const res = await fetch("/api/profiles/rotate-code", {
+      method: "POST",
+      cache: "no-store",
+    });
+    const data = await safeReadJson<{
+      profile?: UserProfile;
+      error?: string;
+    }>(res);
+    if (!res.ok || !data?.profile) {
+      return { error: data?.error || "Could not rotate Imaginé ID code." };
+    }
+    if (data.profile.id.startsWith("acct_")) {
+      signInWithProfile(data.profile);
+    }
+    return { profile: data.profile };
+  } catch {
+    return { error: "Network error while rotating Imaginé ID code." };
+  }
+}
