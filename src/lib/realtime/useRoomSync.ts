@@ -906,17 +906,11 @@ export function useRoomSync({
       type: "clear_chat",
       senderClientId: clientId,
     });
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      void supabase
-        .from("room_messages")
-        .delete()
-        .eq("room_code", roomCode)
-        .then(({ error }) => {
-          if (error && process.env.NODE_ENV !== "production") {
-            console.warn("Failed to clear room messages:", error.message);
-          }
-        });
+    if (typeof window !== "undefined") {
+      void fetch(`/api/rooms/${encodeURIComponent(roomCode)}/messages`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      }).catch(() => {});
     }
   }, [identity.id, roomCode, clientId]);
 

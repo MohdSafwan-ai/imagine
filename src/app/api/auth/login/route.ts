@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildSessionCookieHeader, createSessionToken } from "@/lib/auth-session";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import type { UserProfile } from "@/types";
 
@@ -17,6 +18,18 @@ interface RpcAccountRow {
 }
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `auth-login:${getClientIp(request)}`,
+    limit: 15,
+    windowMs: 5 * 60_000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many sign-in attempts. Wait a few minutes and try again." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
+  }
+
   let body: { email?: unknown; password?: unknown };
   try {
     body = (await request.json()) as { email?: unknown; password?: unknown };

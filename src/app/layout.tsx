@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AndroidNativeBridge } from "@/components/pwa/AndroidNativeBridge";
 import { PwaRegistrar } from "@/components/pwa/PwaRegistrar";
 import { ToastViewport } from "@/components/ui/ToastViewport";
 import "./globals.css";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
       <body className="min-h-full bg-[#07090F] text-white flex flex-col selection:bg-[#38BDF8]/30 selection:text-white">
+        <AndroidNativeBridge />
         <PwaRegistrar />
         <ToastViewport />
         {children}

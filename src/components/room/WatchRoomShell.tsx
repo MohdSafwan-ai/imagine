@@ -45,6 +45,7 @@ import {
   detectCinemaProvider,
   supportsRemoteCinemaSync,
 } from "@/lib/vidsrc";
+import { syncAndroidVoiceKeepalive } from "@/lib/android-native";
 import { toggleDocumentFullscreen, usePwaStatus } from "@/lib/pwa";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -664,6 +665,22 @@ export function WatchRoomShell({
     currentMovie.vidsrcMeta?.provider,
     broadcastPlayback,
   ]);
+
+  useEffect(() => {
+    const keepVoiceAlive =
+      typeof seatIndex === "number" &&
+      (voice.status === "connected" || voice.status === "reconnecting");
+    void syncAndroidVoiceKeepalive({
+      active: keepVoiceAlive,
+      roomName: initialRoom.name,
+    });
+    return () => {
+      void syncAndroidVoiceKeepalive({
+        active: false,
+        roomName: initialRoom.name,
+      });
+    };
+  }, [seatIndex, voice.status, initialRoom.name]);
 
   useEffect(() => {
     return () => {

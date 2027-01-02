@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildSessionCookieHeader, createSessionToken } from "@/lib/auth-session";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import type { UserProfile } from "@/types";
 
@@ -24,6 +25,18 @@ const SIGNUP_AVATAR_GRADIENTS = [
 ];
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `auth-signup:${getClientIp(request)}`,
+    limit: 10,
+    windowMs: 10 * 60_000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many sign-up attempts. Wait a few minutes before retrying." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
+  }
+
   let body: {
     email?: unknown;
     password?: unknown;

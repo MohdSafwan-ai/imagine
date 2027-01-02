@@ -2,6 +2,7 @@ import { list, put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { getServerSessionFromRequest } from "@/lib/auth-session";
 import { MAX_CHAT_PHOTO_BYTES } from "@/lib/chat-media";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { sanitizeRoomCode } from "@/lib/utils";
 
@@ -102,6 +103,24 @@ async function getApproximateBlobUsedBytes(): Promise<number> {
 }
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `chat-photo:${getClientIp(request)}`,
+    limit: 24,
+    windowMs: 60_000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Sending photos too quickly. Wait a few seconds." },
+      {
+        status: 429,
+        headers: {
+          ...PRIVATE_NO_STORE_HEADERS,
+          "Retry-After": String(rate.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   let formData: FormData;
   try {
     formData = await request.formData();

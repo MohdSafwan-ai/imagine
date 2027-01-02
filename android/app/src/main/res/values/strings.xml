@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Imaginé</string>
+    <string name="title_activity_main">Imaginé</string>
+    <string name="package_name">com.imagine.app</string>
+    <string name="custom_url_scheme">com.imagine.app</string>
+</resources>

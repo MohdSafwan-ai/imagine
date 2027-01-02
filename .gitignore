@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# android signing & local build artifacts
+*.jks
+*.keystore
+android/keystore.properties
+android/app/build/
+android/.gradle/
+android/local.properties
+android/app/release/
