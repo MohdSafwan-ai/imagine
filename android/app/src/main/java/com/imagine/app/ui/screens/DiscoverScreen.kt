@@ -634,13 +634,10 @@ fun DiscoverScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Image(
-                                        painter = painterResource(id = R.drawable.art_emoji),
+                                        painter = painterResource(id = R.drawable.bento_emoji),
                                         contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .border(1.dp, ImagineColors.GlassBorder, RoundedCornerShape(12.dp))
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(42.dp)
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(

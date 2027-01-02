@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <radialGradient id="emojiOrb" cx="38%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="55%" stop-color="#FACC15"/>
+      <stop offset="100%" stop-color="#EA9200"/>
+    </radialGradient>
+    <filter id="emojiGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3.2" flood-color="#FACC15" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <g filter="url(#emojiGlow)">
+    <circle cx="32" cy="32" r="24" fill="url(#emojiOrb)"/>
+    <!-- Happy crescent eyes (^ ^) -->
+    <path d="M19 27C20.4 23.2 24.4 23.2 25.8 27" stroke="#5D2E0C" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M38.2 27C39.6 23.2 43.6 23.2 45 27" stroke="#5D2E0C" stroke-width="3.2" stroke-linecap="round"/>
+    <!-- Joyful wide grin with clean white teeth -->
+    <path d="M19 35.5C19 34.4 19.9 33.5 21 33.5H43C44.1 33.5 45 34.4 45 35.5C45 43.2 39.2 49 32 49C24.8 49 19 43.2 19 35.5Z" fill="#5D2E0C"/>
+    <path d="M21.2 34.8H42.8C42.5 37.3 41.3 39 39.8 39H24.2C22.7 39 21.5 37.3 21.2 34.8Z" fill="#FFFFFF"/>
+    <path d="M25.5 45C27.2 43.2 36.8 43.2 38.5 45C36.7 46.8 34.5 47.6 32 47.6C29.5 47.6 27.3 46.8 25.5 45Z" fill="#FB7185"/>
+  </g>
+</svg>

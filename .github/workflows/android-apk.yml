@@ -65,18 +65,18 @@ jobs:
             exit 1
           fi
           mkdir -p dist-android
-          cp "$APK_PATH" "dist-android/Imagine-WatchTogether-v2.1.0.apk"
+          cp "$APK_PATH" "dist-android/Imagine-WatchTogether-v2.1.1.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "dist-android/Imagine-WatchTogether-v2.1.0.apk"
+            "$APKSIGNER" verify --print-certs "dist-android/Imagine-WatchTogether-v2.1.1.apk"
           fi
-          ls -lh "dist-android/Imagine-WatchTogether-v2.1.0.apk"
+          ls -lh "dist-android/Imagine-WatchTogether-v2.1.1.apk"
 
       - name: Upload Native APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Imagine-WatchTogether-Native-Android-APK
-          path: dist-android/Imagine-WatchTogether-v2.1.0.apk
+          path: dist-android/Imagine-WatchTogether-v2.1.1.apk
           retention-days: 30
 
       - name: Publish Native APK to GitHub Release
@@ -86,12 +86,13 @@ jobs:
           tag_name: android-latest
           name: Imaginé Native Android App (com.imagine.app)
           body: |
-            Full Native Kotlin + Jetpack Compose + Media3 ExoPlayer + LiveKit Android APK (`com.imagine.app`, v2.1.0).
+            Full Native Kotlin + Jetpack Compose + Media3 ExoPlayer + LiveKit Android APK (`com.imagine.app`, v2.1.1).
             - Photo-matched Obsidian & Icy-Cyan Homepage, Discover (`VidSrc` Trending + Moments), Rooms, Local Instagram Inbox & Settings
+            - Crisp floating vector icons & smooth high-contrast obsidian visuals across Home, Discover, and Rooms
             - Native Media3 ExoPlayer with PiP, double-tap seek, local gallery files, cloud uploads, YouTube & Cinema stage
             - Official LiveKit Android SDK (`io.livekit:livekit-android:2.32.0`) with 12 interactive voice seats & Microphone Foreground Service
             - Unique per-sign-in Friend ID (`IMG-XXXXXX`), 100% on-device DM storage (`0 KB` cloud messages), & Supabase Realtime sync
-          files: dist-android/Imagine-WatchTogether-v2.1.0.apk
+          files: dist-android/Imagine-WatchTogether-v2.1.1.apk
           prerelease: false
           make_latest: true
         env:

@@ -376,12 +376,10 @@ fun RoomsTabScreen(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Image(
-                                                painter = painterResource(id = R.drawable.art_clapper),
+                                                painter = painterResource(id = R.drawable.bento_clapper),
                                                 contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(RoundedCornerShape(9.dp))
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(36.dp)
                                             )
                                             Column {
                                                 Text(
@@ -418,13 +416,10 @@ fun RoomsTabScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.art_youtube),
+                                    painter = painterResource(id = R.drawable.bento_youtube),
                                     contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, ImagineColors.GlassBorder, RoundedCornerShape(12.dp))
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(44.dp)
                                 )
                                 ObsidianOutlinedField(
                                     value = youtubeInput,
@@ -560,13 +555,10 @@ fun RoomsTabScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.art_mic),
+                            painter = painterResource(id = R.drawable.bento_mic),
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, ImagineColors.GlassBorder, RoundedCornerShape(12.dp))
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(44.dp)
                         )
                         Column {
                             Text(
@@ -1189,7 +1181,7 @@ fun SettingsTabScreen(
                     ImagineLogoBadge(size = 38.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Imaginé Native Android v2.1.0",
+                            text = "Imaginé Native Android v${com.imagine.app.BuildConfig.VERSION_NAME}",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = ImagineColors.TextPrimary

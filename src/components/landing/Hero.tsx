@@ -64,29 +64,29 @@ const BENTO_ACTIONS: ReadonlyArray<{
 }> = [
   {
     id: "movies",
-    image: "/art/art-clapper.jpg",
-    imageAlt: "3D obsidian clapperboard with glowing icy-cyan play button",
+    image: "/art/bento-clapper.svg",
+    imageAlt: "Crisp icy-cyan clapperboard with play chevron",
     title: "Watch Movies Together",
     subtitle: "Your favourite movies, with your people.",
   },
   {
     id: "youtube",
-    image: "/art/art-youtube.jpg",
-    imageAlt: "3D glass YouTube play badge",
+    image: "/art/bento-youtube.svg",
+    imageAlt: "Crisp red YouTube play icon",
     title: "Watch YouTube Together",
     subtitle: "Any video, any vibe.",
   },
   {
     id: "voice",
-    image: "/art/art-mic.jpg",
-    imageAlt: "3D studio condenser microphone with cyan ring",
+    image: "/art/bento-mic.svg",
+    imageAlt: "Crisp studio microphone icon",
     title: "Talk with Friends",
     subtitle: "Voice chat while watching.",
   },
   {
     id: "chat",
-    image: "/art/art-emoji.jpg",
-    imageAlt: "3D translucent glass smiling reaction emoji",
+    image: "/art/bento-emoji.svg",
+    imageAlt: "Bright smiling reaction emoji",
     title: "Chat & React",
     subtitle: "Send messages, react with emojis.",
   },
@@ -479,7 +479,7 @@ export function Hero({
                 <img
                   src={action.image}
                   alt={action.imageAlt}
-                  className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/15 shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105 sm:h-12 sm:w-12"
+                  className="h-11 w-11 shrink-0 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105 sm:h-12 sm:w-12"
                 />
 
                 <span
@@ -657,10 +657,10 @@ export function Hero({
 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/art/art-clapper.jpg"
+            src="/art/bento-clapper.svg"
             alt=""
             aria-hidden="true"
-            className="relative z-10 h-14 w-14 shrink-0 -rotate-6 rounded-2xl object-cover ring-1 ring-white/15 shadow-[0_10px_24px_rgba(0,0,0,0.55)] transition-transform duration-300 group-hover:rotate-0 group-hover:scale-105 sm:h-16 sm:w-16"
+            className="relative z-10 h-14 w-14 shrink-0 -rotate-6 object-contain drop-shadow-[0_10px_22px_rgba(56,189,248,0.28)] transition-transform duration-300 group-hover:rotate-0 group-hover:scale-105 sm:h-16 sm:w-16"
           />
 
           <div className="relative z-10 min-w-0 flex-1">

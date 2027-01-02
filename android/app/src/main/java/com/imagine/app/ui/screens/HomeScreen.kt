@@ -722,14 +722,14 @@ private fun HomeTabContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HomeBentoCard(
-                    artResId = R.drawable.art_clapper,
+                    artResId = R.drawable.bento_clapper,
                     title = "Watch Movies\nTogether",
                     subtitle = "Your favourite movies, with your people.",
                     onClick = onOpenDiscover,
                     modifier = Modifier.weight(1f)
                 )
                 HomeBentoCard(
-                    artResId = R.drawable.art_youtube,
+                    artResId = R.drawable.bento_youtube,
                     title = "Watch YouTube\nTogether",
                     subtitle = "Any video, any vibe.",
                     onClick = onCreateYouTubeRoom,
@@ -742,14 +742,14 @@ private fun HomeTabContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HomeBentoCard(
-                    artResId = R.drawable.art_mic,
+                    artResId = R.drawable.bento_mic,
                     title = "Talk with\nFriends",
                     subtitle = "Voice chat while watching.",
                     onClick = onCreateRoom,
                     modifier = Modifier.weight(1f)
                 )
                 HomeBentoCard(
-                    artResId = R.drawable.art_emoji,
+                    artResId = R.drawable.bento_emoji,
                     title = "Chat &\nReact",
                     subtitle = "Send messages, react with emojis.",
                     onClick = onOpenInbox,
@@ -908,14 +908,12 @@ private fun HomeTabContent(
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.art_clapper),
+                    painter = painterResource(id = R.drawable.bento_clapper),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(54.dp)
                         .graphicsLayer { rotationZ = -8f }
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(14.dp))
                 )
 
                 Column(
@@ -999,11 +997,8 @@ private fun HomeBentoCard(
         Image(
             painter = painterResource(id = artResId),
             contentDescription = title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(40.dp)
         )
 
         Column(
