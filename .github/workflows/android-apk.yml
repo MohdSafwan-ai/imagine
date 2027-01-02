@@ -35,8 +35,11 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: |
+          SDK_MANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name "sdkmanager" | sort -V | tail -n 1)
+          yes | "$SDK_MANAGER" --licenses > /dev/null || true
+          "$SDK_MANAGER" "platform-tools" "platforms;android-37" || "$SDK_MANAGER" "platform-tools"
 
       - name: Install Node dependencies & sync Capacitor Android
         run: |
