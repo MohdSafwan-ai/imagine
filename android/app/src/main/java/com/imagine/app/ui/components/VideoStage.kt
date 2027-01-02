@@ -407,7 +407,7 @@ fun VideoStage(
                     }
                 }
             } else if (!isCinema) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = hudVisible || !isPlaying,
                     enter = fadeIn(),
                     exit = fadeOut(),
